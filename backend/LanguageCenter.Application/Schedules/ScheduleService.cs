@@ -86,18 +86,19 @@ public sealed class ScheduleService : IScheduleService
                 [$"Không tìm thấy phòng có id = {request.MaPhongHoc}."]);
         }
 
-        if (await _scheduleStore.HasRoomConflictAsync(
-                request.MaPhongHoc,
-                request.ThuTrongTuan,
-                request.GioBatDau,
-                request.GioKetThuc,
-                request.NgayApDungTu,
-                request.NgayApDungDen,
-                exceptId: null,
-                cancellationToken))
+        var trungPhong = await _scheduleStore.FindRoomConflictsAsync(
+            request.MaPhongHoc,
+            request.ThuTrongTuan,
+            request.GioBatDau,
+            request.GioKetThuc,
+            request.NgayApDungTu,
+            request.NgayApDungDen,
+            exceptId: null,
+            cancellationToken);
+
+        if (trungPhong.Count > 0)
         {
-            return OperationResult<ScheduleDetailDto>.Conflict(
-                "Phòng học đã được dùng bởi lịch khác cùng thứ, trùng giờ và chồng lấn khoảng ngày áp dụng.");
+            return OperationResult<ScheduleDetailDto>.Conflict(TaoThongDiepTrungPhong(trungPhong));
         }
 
         var result = await _scheduleStore.CreateAsync(request, cancellationToken);
@@ -154,12 +155,15 @@ public sealed class ScheduleService : IScheduleService
                 [$"Không tìm thấy phòng có id = {request.MaPhongHoc}."]);
         }
 
-        if (ScheduleStatuses.IsActive(current.TrangThai)
-            && await _scheduleStore.HasRoomConflictAsync(
-                maPhongHoc, thu, gioBatDau, gioKetThuc, ngayTu, ngayDen, maLichHoc, cancellationToken))
+        if (ScheduleStatuses.IsActive(current.TrangThai))
         {
-            return OperationResult<ScheduleDetailDto>.Conflict(
-                "Phòng học đã được dùng bởi lịch khác cùng thứ, trùng giờ và chồng lấn khoảng ngày áp dụng.");
+            var trungPhong = await _scheduleStore.FindRoomConflictsAsync(
+                maPhongHoc, thu, gioBatDau, gioKetThuc, ngayTu, ngayDen, maLichHoc, cancellationToken);
+
+            if (trungPhong.Count > 0)
+            {
+                return OperationResult<ScheduleDetailDto>.Conflict(TaoThongDiepTrungPhong(trungPhong));
+            }
         }
 
         var outcome = await _scheduleStore.UpdateAsync(maLichHoc, request, cancellationToken);
@@ -236,6 +240,49 @@ public sealed class ScheduleService : IScheduleService
     // ========================================================================
     // PRIVATE HELPERS
     // ========================================================================
+
+    /// <summary>
+    /// Thông báo trùng phòng CỤ THỂ: nêu rõ phòng nào, lớp nào, thứ nào, giờ nào,
+    /// khoảng ngày áp dụng nào — thay cho câu chung chung
+    /// "phòng đã được dùng bởi lịch khác…".
+    /// </summary>
+    private static string TaoThongDiepTrungPhong(IReadOnlyList<RoomScheduleConflict> conflicts)
+    {
+        var dong = conflicts
+            .Take(3)
+            .Select(c =>
+            {
+                var khoangNgay = c.NgayApDungDen is { } den
+                    ? $"{c.NgayApDungTu:dd/MM/yyyy} → {den:dd/MM/yyyy}"
+                    : $"từ {c.NgayApDungTu:dd/MM/yyyy}";
+
+                return $"lớp {c.MaLop} — {c.TenLop} · {TenThu(c.ThuTrongTuan)} "
+                       + $"{c.GioBatDau:HH\\:mm}–{c.GioKetThuc:HH\\:mm} · {khoangNgay}";
+            })
+            .ToList();
+
+        var phong = conflicts[0].TenPhong;
+        var conLai = conflicts.Count > dong.Count
+            ? $" (và {conflicts.Count - dong.Count} lịch khác)"
+            : string.Empty;
+
+        return $"Phòng '{phong}' đã bị chiếm bởi {(conflicts.Count > 1 ? "các lịch" : "lịch")}: "
+               + string.Join("; ", dong) + conLai
+               + ". Hãy chọn phòng khác hoặc đổi thứ/giờ/khoảng ngày áp dụng.";
+    }
+
+    /// <summary>1 = Thứ Hai … 7 = Chủ Nhật.</summary>
+    private static string TenThu(byte thu) => thu switch
+    {
+        1 => "Thứ 2",
+        2 => "Thứ 3",
+        3 => "Thứ 4",
+        4 => "Thứ 5",
+        5 => "Thứ 6",
+        6 => "Thứ 7",
+        7 => "Chủ nhật",
+        _ => $"Thứ {thu}"
+    };
 
     private static List<string> Validate(
         int thuTrongTuan,

@@ -36,9 +36,27 @@ export function dungDuLieu<T>(tai: () => Promise<T>) {
     }
   }, [])
 
+  /**
+   * Tải lại NGẦM — dùng cho tự làm mới định kỳ:
+   * không bật cờ `dangTai` (không nháy khung "Đang tải") và lỗi thì giữ nguyên dữ liệu cũ.
+   */
+  const taiLaiNgam = useCallback(async () => {
+    const lan = ++lanTai.current
+
+    try {
+      const ketQua = await hamTai.current()
+      if (lan === lanTai.current) {
+        setDuLieu(ketQua)
+        setLoi(null)
+      }
+    } catch {
+      // Im lặng: tự làm mới thất bại thì giữ dữ liệu đang hiển thị.
+    }
+  }, [])
+
   useEffect(() => {
     void taiLai()
   }, [taiLai])
 
-  return { duLieu, dangTai, loi, taiLai }
+  return { duLieu, dangTai, loi, taiLai, taiLaiNgam }
 }

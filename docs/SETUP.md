@@ -46,6 +46,7 @@ npm --version
 | 12 | `DongBo_GioHoc_v12.sql` | Đồng bộ giờ học về một nguồn duy nhất |
 | 13 | `DonNoiDungBaiHoc_v13.sql` | Chuẩn hoá nội dung bài học |
 | 14 | `DongBo_NgayNhapHoc_v14.sql` | Ngày nhập học = ngày bắt đầu lớp |
+| 43 | `LichHoc_BoSungThu_v43.sql` | Bổ sung dòng lịch còn thiếu theo 2 thứ của lớp (lớp có Thứ 2 & Thứ 4 nhưng chỉ 1 lịch) + UNIQUE index chống trùng |
 
 Chạy bằng SSMS: **File → Open → File…** → Execute (`F5`). Mỗi script đều idempotent (chạy lại an toàn) trừ `v2`/`DuLieuMau_v2`.
 

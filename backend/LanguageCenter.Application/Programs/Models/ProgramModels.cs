@@ -64,7 +64,7 @@ public sealed class UpdateProgramRequest
 /// <summary>Tham số lọc danh sách chương trình.</summary>
 public sealed class ProgramListQuery : PagedQuery
 {
-    /// <summary>Tìm theo tên chương trình (không phân biệt hoa thường theo collation của DB).</summary>
+    /// <summary>Tìm theo MÃ hoặc tên chương trình (không phân biệt hoa thường theo collation của DB).</summary>
     public string? Search { get; set; }
 
     /// <summary>Lọc theo <c>TrangThai</c>: "Hoạt động" / "Ngừng hoạt động".</summary>
@@ -87,6 +87,12 @@ public sealed class ProgramListItemDto
     public int? DoTuoiTu { get; init; }
 
     public int? DoTuoiDen { get; init; }
+
+    /// <summary>Mục tiêu cam kết của chương trình (tối đa 1000 ký tự).</summary>
+    public string? MucTieu { get; init; }
+
+    /// <summary>Mô tả tổng quan (NVARCHAR(MAX)).</summary>
+    public string? MoTa { get; init; }
 
     public string TrangThai { get; init; } = string.Empty;
 

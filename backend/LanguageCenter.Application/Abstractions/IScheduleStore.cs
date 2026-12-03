@@ -28,6 +28,20 @@ public interface IScheduleStore
         int? exceptId,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Danh sách lịch KHÁC đang chiếm phòng (cùng điều kiện với <see cref="HasRoomConflictAsync"/>)
+    /// kèm MÃ LỚP + THỨ + GIỜ + KHOẢNG NGÀY để hiển thị thông báo lỗi cụ thể cho người dùng.
+    /// </summary>
+    Task<IReadOnlyList<RoomScheduleConflict>> FindRoomConflictsAsync(
+        int maPhongHoc,
+        int thuTrongTuan,
+        TimeOnly gioBatDau,
+        TimeOnly gioKetThuc,
+        DateOnly ngayApDungTu,
+        DateOnly? ngayApDungDen,
+        int? exceptId,
+        CancellationToken cancellationToken);
+
     Task<WriteResult> CreateAsync(CreateScheduleRequest request, CancellationToken cancellationToken);
 
     Task<WriteOutcome> UpdateAsync(

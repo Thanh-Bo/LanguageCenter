@@ -37,10 +37,14 @@ public interface ISessionService
     /// <summary>
     /// Gợi ý thông tin ca kế tiếp của lớp theo lịch định kỳ
     /// (buổi thứ mấy, ngày, giờ, phòng, giáo viên, trợ giảng, nội dung, loại buổi).
+    /// <para>
+    /// <paramref name="maLichHoc"/> để trống: hệ thống TỰ CHỌN lịch theo quy ước
+    /// "buổi LẺ → Thứ buổi 1, buổi CHẴN → Thứ buổi 2" của lớp (2 buổi/tuần).
+    /// </para>
     /// </summary>
     Task<OperationResult<SessionSuggestionDto>> GetSuggestionAsync(
         int maLopHoc,
-        int maLichHoc,
+        int? maLichHoc,
         CancellationToken cancellationToken);
 
     /// <summary>

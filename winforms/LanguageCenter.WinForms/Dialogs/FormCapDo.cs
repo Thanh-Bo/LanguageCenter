@@ -41,7 +41,7 @@ public sealed class FormCapDo : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(560, 480);
+        ClientSize = new Size(560, 504);
         BackColor = Color.White;
         Font = Theme.FontRegular;
 
@@ -86,30 +86,35 @@ public sealed class FormCapDo : Form
         _numThuTu.Location = new Point(250, 196);
         Controls.Add(_numThuTu);
 
-        _chkCoThoiLuong.Location = new Point(24, 232);
-        Controls.Add(_chkCoThoiLuong);
-
-        _numThoiLuong.Location = new Point(200, 230);
+        // ---- Thời lượng dự kiến (tuần) ----
+        // Tách thành trường có nhãn riêng: trước đây checkbox + spinner nằm chung một dòng
+        // nên spinner bị co nhỏ và không hiển thị số tuần.
+        _numThoiLuong.AutoSize = false;
+        _numThoiLuong.Width = 120;
+        _numThoiLuong.TextAlign = HorizontalAlignment.Left;
         _numThoiLuong.Enabled = false;
-        Controls.Add(_numThoiLuong);
+        DatTruong("Thời lượng dự kiến (tuần)", _numThoiLuong, 232);
+
+        _chkCoThoiLuong.Location = new Point(170, 256);
+        Controls.Add(_chkCoThoiLuong);
 
         _chkCoThoiLuong.CheckedChanged += (_, _) => _numThoiLuong.Enabled = _chkCoThoiLuong.Checked;
 
-        DatTruong("Điều kiện đầu vào", _txtDieuKien, 262);
-        DatTruong("Chuẩn đầu ra cam kết", _txtKetQua, 322);
+        DatTruong("Điều kiện đầu vào", _txtDieuKien, 286);
+        DatTruong("Chuẩn đầu ra cam kết", _txtKetQua, 346);
 
         _lblThongBao.AutoSize = false;
         _lblThongBao.Size = new Size(512, 40);
-        _lblThongBao.Location = new Point(24, 384);
+        _lblThongBao.Location = new Point(24, 408);
         _lblThongBao.ForeColor = Theme.Danger;
         _lblThongBao.Font = Theme.FontSub;
         Controls.Add(_lblThongBao);
 
-        _btnLuu.Location = new Point(266, 428);
+        _btnLuu.Location = new Point(266, 452);
         _btnLuu.Click += async (_, _) => await LuuAsync();
         Controls.Add(_btnLuu);
 
-        _btnHuy.Location = new Point(414, 428);
+        _btnHuy.Location = new Point(414, 452);
         _btnHuy.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         Controls.Add(_btnHuy);
 

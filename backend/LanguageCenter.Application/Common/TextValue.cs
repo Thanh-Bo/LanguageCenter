@@ -79,6 +79,22 @@ public static class TextValue
     /// <b>bắt đầu bằng số 0</b> và <b>đúng 10 chữ số</b>.
     /// </summary>
     public static bool IsPlausiblePhone(string? phone, out string? error)
+        => IsPlausiblePhone(phone, choPhepQuocTe: false, out error);
+
+    /// <summary>
+    /// Số điện thoại — <b>không bắt buộc</b> (để trống luôn hợp lệ).
+    /// <para>
+    /// <paramref name="choPhepQuocTe"/> = <c>false</c>: số Việt Nam — chỉ chữ số,
+    /// bắt đầu bằng 0, đúng 10 chữ số.
+    /// </para>
+    /// <para>
+    /// <paramref name="choPhepQuocTe"/> = <c>true</c>: số quốc tế — cho dấu <c>+</c> ở đầu và
+    /// các dấu phân cách khoảng trắng <c>-</c> <c>.</c> <c>(</c> <c>)</c>; phải có 8–15 chữ số
+    /// (giới hạn E.164) và tối đa 20 ký tự (khớp cột <c>GiaoVien.SoDienThoai</c>).
+    /// Dùng cho hồ sơ <c>TeacherTypes.GiaoVienNuocNgoai</c>.
+    /// </para>
+    /// </summary>
+    public static bool IsPlausiblePhone(string? phone, bool choPhepQuocTe, out string? error)
     {
         error = null;
 
@@ -88,6 +104,28 @@ public static class TextValue
         }
 
         var trimmed = phone.Trim();
+
+        return choPhepQuocTe
+            ? IsPlausibleInternationalPhone(trimmed, out error)
+            : IsPlausibleVietnamPhone(trimmed, out error);
+    }
+
+    /// <summary>
+    /// Chuẩn hoá số điện thoại đã qua kiểm tra để so trùng / lưu:
+    /// bỏ khoảng trắng và dấu phân cách, giữ <c>+</c> ở đầu (nếu có).
+    /// <para>Ví dụ: <c>"+1 (415) 555-0123"</c> → <c>"+14155550123"</c>.</para>
+    /// </summary>
+    public static string NormalizePhone(string phone)
+    {
+        var trimmed = phone.Trim();
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray());
+
+        return trimmed.StartsWith('+') ? "+" + digits : digits;
+    }
+
+    private static bool IsPlausibleVietnamPhone(string trimmed, out string? error)
+    {
+        error = null;
 
         if (trimmed.Any(c => !char.IsDigit(c)))
         {
@@ -104,6 +142,42 @@ public static class TextValue
         if (trimmed.Length != 10)
         {
             error = $"Số điện thoại phải có đúng 10 chữ số (hiện có {trimmed.Length}).";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsPlausibleInternationalPhone(string trimmed, out string? error)
+    {
+        error = null;
+
+        if (trimmed.Length > 20)
+        {
+            error = $"Số điện thoại tối đa 20 ký tự (hiện có {trimmed.Length}).";
+            return false;
+        }
+
+        // '+' chỉ được đứng ở vị trí đầu tiên.
+        var thanSo = trimmed.StartsWith('+') ? trimmed[1..] : trimmed;
+
+        if (thanSo.Length == 0)
+        {
+            error = "Số điện thoại không hợp lệ (chỉ có dấu '+').";
+            return false;
+        }
+
+        if (thanSo.Any(c => !char.IsDigit(c) && c is not (' ' or '-' or '.' or '(' or ')')))
+        {
+            error = "Số điện thoại quốc tế chỉ được chứa chữ số, khoảng trắng và các dấu + - . ( ).";
+            return false;
+        }
+
+        var soChuSo = thanSo.Count(char.IsDigit);
+
+        if (soChuSo is < 8 or > 15)
+        {
+            error = $"Số điện thoại quốc tế phải có từ 8 đến 15 chữ số (hiện có {soChuSo}).";
             return false;
         }
 

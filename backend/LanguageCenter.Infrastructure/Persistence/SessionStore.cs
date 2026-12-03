@@ -26,6 +26,9 @@ public sealed class SessionStore : ISessionStore
         SessionListQuery query,
         CancellationToken cancellationToken)
     {
+        // Chốt trạng thái theo GIỜ THỰC trước khi đọc → màn hình không bị "đứng" trạng thái.
+        await TuDongChotTrangThaiAsync(cancellationToken);
+
         var source = _dbContext.CaHocs.AsNoTracking();
 
         if (query.MaLopHoc is { } maLopHoc)
@@ -146,42 +149,6 @@ public sealed class SessionStore : ISessionStore
             .AsNoTracking()
             .CountAsync(x => x.MaCaHoc == maCaHoc, cancellationToken);
 
-    public Task<bool> HasRoomConflictAsync(
-        int maPhongHoc,
-        DateOnly ngayHoc,
-        TimeOnly gioBatDau,
-        TimeOnly gioKetThuc,
-        int? exceptId,
-        CancellationToken cancellationToken)
-        => _dbContext.CaHocs
-            .AsNoTracking()
-            .AnyAsync(
-                x => x.MaPhongHoc == maPhongHoc
-                     && x.NgayHoc == ngayHoc
-                     && x.TrangThai != SessionStatuses.DaHuy
-                     && x.GioBatDau < gioKetThuc
-                     && gioBatDau < x.GioKetThuc
-                     && (exceptId == null || x.MaCaHoc != exceptId),
-                cancellationToken);
-
-    public Task<bool> HasTeacherConflictAsync(
-        string maGiaoVien,
-        DateOnly ngayHoc,
-        TimeOnly gioBatDau,
-        TimeOnly gioKetThuc,
-        int? exceptId,
-        CancellationToken cancellationToken)
-        => _dbContext.CaHocs
-            .AsNoTracking()
-            .AnyAsync(
-                x => (x.MaGiaoVienThucTe == maGiaoVien || x.MaTroGiangThucTe == maGiaoVien)
-                     && x.NgayHoc == ngayHoc
-                     && x.TrangThai != SessionStatuses.DaHuy
-                     && x.GioBatDau < gioKetThuc
-                     && gioBatDau < x.GioKetThuc
-                     && (exceptId == null || x.MaCaHoc != exceptId),
-                cancellationToken);
-
     public Task<bool> HasSameClassSameDayAsync(
         int maLopHoc,
         DateOnly ngayHoc,
@@ -196,6 +163,67 @@ public sealed class SessionStore : ISessionStore
                      && (exceptId == null || x.MaCaHoc != exceptId),
                 cancellationToken);
 
+    public async Task<IReadOnlyList<SessionConflictInfo>> FindConflictsAsync(
+        int maPhongHoc,
+        DateOnly ngayHoc,
+        TimeOnly gioBatDau,
+        TimeOnly gioKetThuc,
+        string? maGiaoVien,
+        string? maTroGiang,
+        int? exceptId,
+        CancellationToken cancellationToken)
+    {
+        // Lấy MỌI ca cùng ngày bị chồng giờ (tập này nhỏ) rồi lọc phòng/người ở bộ nhớ
+        // → 1 query duy nhất, tránh dựng biểu thức OR phức tạp.
+        var cungNgay = await _dbContext.CaHocs
+            .AsNoTracking()
+            .Where(
+                x => x.NgayHoc == ngayHoc
+                     && x.TrangThai != SessionStatuses.DaHuy
+                     && x.GioBatDau < gioKetThuc
+                     && gioBatDau < x.GioKetThuc
+                     && (exceptId == null || x.MaCaHoc != exceptId))
+            .OrderBy(x => x.GioBatDau)
+            .Select(x => new
+            {
+                x.MaCaHoc,
+                MaLop = x.LopHoc.MaLop,
+                TenLop = x.LopHoc.TenLop,
+                MaPhong = x.PhongHoc.MaPhong,
+                TenPhong = x.PhongHoc.TenPhong,
+                x.NgayHoc,
+                x.GioBatDau,
+                x.GioKetThuc,
+                x.MaPhongHoc,
+                x.MaGiaoVienThucTe,
+                x.MaTroGiangThucTe
+            })
+            .ToListAsync(cancellationToken);
+
+        var gv = string.IsNullOrWhiteSpace(maGiaoVien) ? null : maGiaoVien.Trim();
+        var tg = string.IsNullOrWhiteSpace(maTroGiang) ? null : maTroGiang.Trim();
+
+        return cungNgay
+            .Where(
+                x => x.MaPhongHoc == maPhongHoc
+                     || (gv is not null && (x.MaGiaoVienThucTe == gv || x.MaTroGiangThucTe == gv))
+                     || (tg is not null && (x.MaGiaoVienThucTe == tg || x.MaTroGiangThucTe == tg)))
+            .Select(
+                x => new SessionConflictInfo(
+                    x.MaCaHoc,
+                    x.MaLop,
+                    x.TenLop,
+                    x.MaPhongHoc,
+                    x.MaPhong,
+                    x.TenPhong,
+                    x.NgayHoc,
+                    x.GioBatDau,
+                    x.GioKetThuc,
+                    x.MaGiaoVienThucTe,
+                    x.MaTroGiangThucTe))
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<SessionListItemDto>> ListByClassIdsAsync(
         IReadOnlyList<int> classIds,
         DateOnly? tuNgay,
@@ -206,6 +234,8 @@ public sealed class SessionStore : ISessionStore
         {
             return [];
         }
+
+        await TuDongChotTrangThaiAsync(cancellationToken);
 
         var source = _dbContext.CaHocs
             .AsNoTracking()
@@ -234,6 +264,8 @@ public sealed class SessionStore : ISessionStore
         CancellationToken cancellationToken)
     {
         var code = maGiaoVien.Trim();
+
+        await TuDongChotTrangThaiAsync(cancellationToken);
 
         // CHỈ ca do CHÍNH mình dạy / trợ giảng.
         // Ngoại lệ: ca CHƯA gán người dạy thực tế (vừa sinh, chưa đồng bộ giáo viên)
@@ -606,6 +638,52 @@ public sealed class SessionStore : ISessionStore
         };
     }
 
+    /// <summary>
+    /// TỰ CHỐT trạng thái ca học theo ĐỒNG HỒ THỰC — chạy trước mỗi lần đọc danh sách
+    /// nên trạng thái luôn đúng mà không cần bấm "chốt" hay chờ job nền:
+    /// <list type="bullet">
+    ///   <item>Ngày đã qua: Chưa diễn ra / Đang diễn ra → <b>Đã hoàn thành</b>.</item>
+    ///   <item>Hôm nay, đang trong khung giờ: Chưa diễn ra → <b>Đang diễn ra</b>.</item>
+    ///   <item>Hôm nay, đã qua giờ kết thúc: → <b>Đã hoàn thành</b>.</item>
+    /// </list>
+    /// KHÔNG bao giờ đụng ca "Đã hủy".
+    /// </summary>
+    private async Task TuDongChotTrangThaiAsync(CancellationToken cancellationToken)
+    {
+        var bayGio = DateTime.Now;
+        var homNay = DateOnly.FromDateTime(bayGio);
+        var gio = TimeOnly.FromDateTime(bayGio);
+
+        // 1) Buổi của những NGÀY TRƯỚC → Đã hoàn thành.
+        await _dbContext.CaHocs
+            .Where(x => x.NgayHoc < homNay
+                        && (x.TrangThai == SessionStatuses.ChuaDienRa
+                            || x.TrangThai == SessionStatuses.DangDienRa))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, SessionStatuses.DaHoanThanh),
+                cancellationToken);
+
+        // 2) Hôm nay — đang trong khung giờ → Đang diễn ra.
+        await _dbContext.CaHocs
+            .Where(x => x.NgayHoc == homNay
+                        && x.GioBatDau <= gio
+                        && gio < x.GioKetThuc
+                        && x.TrangThai == SessionStatuses.ChuaDienRa)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, SessionStatuses.DangDienRa),
+                cancellationToken);
+
+        // 3) Hôm nay — đã qua giờ kết thúc → Đã hoàn thành.
+        await _dbContext.CaHocs
+            .Where(x => x.NgayHoc == homNay
+                        && x.GioKetThuc <= gio
+                        && (x.TrangThai == SessionStatuses.ChuaDienRa
+                            || x.TrangThai == SessionStatuses.DangDienRa))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, SessionStatuses.DaHoanThanh),
+                cancellationToken);
+    }
+
     // ========================================================================
     // GHI
     // ========================================================================
@@ -613,10 +691,18 @@ public sealed class SessionStore : ISessionStore
         CreateSessionRequest request,
         CancellationToken cancellationToken)
     {
+        // Không chỉ định lịch → TỰ chọn theo buổi lẻ/chẵn (2 buổi/tuần).
+        var maLichHoc = request.MaLichHoc
+                        ?? await TimMaLichHocTheoBuoiAsync(request.MaLopHoc, request.SoBuoi, cancellationToken);
+
+        // Lớp CHƯA có lịch định kỳ cho thứ của buổi này → TỰ TẠO từ chính ca học
+        // (phòng + giờ + thứ) để màn "Lịch học tuần" và gợi ý ca học lần sau có dữ liệu.
+        maLichHoc ??= await DamBaoLichChoLopTuCaHocAsync(request, cancellationToken);
+
         var entity = new CaHoc
         {
             MaLopHoc = request.MaLopHoc,
-            MaLichHoc = request.MaLichHoc,
+            MaLichHoc = maLichHoc,
             MaPhongHoc = request.MaPhongHoc,
             MaGiaoVienThucTe = TextValue.Required(request.MaGiaoVienThucTe)?.Trim(),
             MaTroGiangThucTe = TextValue.Required(request.MaTroGiangThucTe)?.Trim(),
@@ -624,7 +710,7 @@ public sealed class SessionStore : ISessionStore
             GioBatDau = request.GioBatDau,
             // Mỗi buổi cố định 2 tiếng — không cho lệch giờ kết thúc.
             GioKetThuc = request.GioBatDau.AddHours(2),
-            NoiDungBaiHoc = TextValue.Required(request.NoiDungBaiHoc),
+            NoiDungBaiHoc = await TaoNoiDungBaiHocAsync(request, cancellationToken),
             MaNoiDung = request.MaNoiDung,
             SoBuoi = request.SoBuoi,
             LoaiBuoi = SessionKinds.IsValid(request.LoaiBuoi?.Trim())
@@ -647,6 +733,193 @@ public sealed class SessionStore : ISessionStore
         }
 
         return WriteResult.Success(entity.MaCaHoc);
+    }
+
+    /// <summary>
+    /// Bảo đảm lớp có DÒNG LỊCH ĐỊNH KỲ cho một thứ; thiếu thì TỰ TẠO
+    /// (copy phòng + giờ của lịch đã có) rồi trả về <c>MaLichHoc</c>.
+    /// <para>
+    /// Vì sao cần: lớp 2 buổi/tuần nhưng người dùng mới khai 1 lịch → mọi ca của thứ
+    /// còn lại có <c>MaLichHoc = NULL</c>, không lọc được theo lịch, màn "Lịch học tuần"
+    /// chỉ hiện 1 thời khoá biểu, và form ca học chỉ có 1 lựa chọn lịch.
+    /// </para>
+    /// </summary>
+    private async Task<int> DamBaoLichChoLopAsync(
+        int maLopHoc,
+        DateOnly ngayBatDau,
+        byte thuTrongTuan,
+        int maPhongHoc,
+        TimeOnly gioBatDau,
+        TimeOnly gioKetThuc,
+        CancellationToken cancellationToken)
+    {
+        var coSan = await _dbContext.LichHocs
+            .Where(x => x.MaLopHoc == maLopHoc
+                        && x.TrangThai != ScheduleStatuses.NgungApDung
+                        && x.ThuTrongTuan == thuTrongTuan)
+            .OrderBy(x => x.MaLichHoc)
+            .Select(x => (int?)x.MaLichHoc)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (coSan is { } maLichHoc)
+        {
+            return maLichHoc;
+        }
+
+        var moi = new LichHoc
+        {
+            MaLopHoc = maLopHoc,
+            MaPhongHoc = maPhongHoc,
+            ThuTrongTuan = thuTrongTuan,
+            GioBatDau = gioBatDau,
+            GioKetThuc = gioKetThuc,
+            NgayApDungTu = ngayBatDau,
+            NgayApDungDen = null,
+            TrangThai = ScheduleStatuses.HoatDong
+        };
+
+        _dbContext.LichHocs.Add(moi);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return moi.MaLichHoc;
+    }
+
+    /// <summary>
+    /// Lớp CHƯA có dòng lịch định kỳ nào → tạo lịch từ CHÍNH ca học đang lưu
+    /// (thứ của ngày học + phòng + giờ). Nhờ vậy sau khi thêm ca đầu tiên,
+    /// màn "Lịch học tuần" và gợi ý ca học lần sau có dữ liệu ngay.
+    /// </summary>
+    private async Task<int?> DamBaoLichChoLopTuCaHocAsync(
+        CreateSessionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.MaPhongHoc <= 0)
+        {
+            return null;
+        }
+
+        var ngayBatDauLop = await _dbContext.LopHocs
+            .AsNoTracking()
+            .Where(x => x.MaLopHoc == request.MaLopHoc)
+            .Select(x => (DateOnly?)x.NgayBatDau)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // DateOnly.DayOfWeek: Thứ 2 = 1 … Chủ nhật = 0 → chuẩn hoá về 1..7.
+        var thu = (byte)(((int)request.NgayHoc.DayOfWeek + 6) % 7 + 1);
+        var gioKetThuc = request.GioBatDau.AddHours(2);
+
+        // Phòng đã bị LỚP KHÁC chiếm thứ + giờ này → KHÔNG tạo lịch (tránh sinh lịch trùng).
+        var biChiem = await _dbContext.LichHocs
+            .AsNoTracking()
+            .AnyAsync(
+                x => x.MaPhongHoc == request.MaPhongHoc
+                     && x.ThuTrongTuan == thu
+                     && x.MaLopHoc != request.MaLopHoc
+                     && x.TrangThai != ScheduleStatuses.NgungApDung
+                     && x.GioBatDau < gioKetThuc
+                     && request.GioBatDau < x.GioKetThuc,
+                cancellationToken);
+
+        if (biChiem)
+        {
+            return null;
+        }
+
+        return await DamBaoLichChoLopAsync(
+            request.MaLopHoc,
+            ngayBatDauLop ?? request.NgayHoc,
+            thu,
+            request.MaPhongHoc,
+            request.GioBatDau,
+            gioKetThuc,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Lịch định kỳ ứng với BUỔI thứ <paramref name="soBuoi"/> của lớp:
+    /// buổi LẺ → lịch của <c>ThuBuoi1</c>, buổi CHẴN → lịch của <c>ThuBuoi2</c>.
+    /// Trả về <c>null</c> nếu lớp chưa khai 2 thứ hoặc chưa có lịch tương ứng.
+    /// </summary>
+    private async Task<int?> TimMaLichHocTheoBuoiAsync(
+        int maLopHoc,
+        int? soBuoi,
+        CancellationToken cancellationToken)
+    {
+        if (soBuoi is not { } buoi || buoi <= 0)
+        {
+            return null;
+        }
+
+        var lop = await _dbContext.LopHocs
+            .AsNoTracking()
+            .Where(x => x.MaLopHoc == maLopHoc)
+            .Select(x => new { x.ThuBuoi1, x.ThuBuoi2 })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (lop is null)
+        {
+            return null;
+        }
+
+        var thu = buoi % 2 == 1 ? lop.ThuBuoi1 : lop.ThuBuoi2;
+
+        if (thu is not { } thuCuaBuoi)
+        {
+            return null;
+        }
+
+        return await _dbContext.LichHocs
+            .AsNoTracking()
+            .Where(x => x.MaLopHoc == maLopHoc
+                        && x.TrangThai != ScheduleStatuses.NgungApDung
+                        && x.ThuTrongTuan == thuCuaBuoi)
+            .OrderBy(x => x.MaLichHoc)
+            .Select(x => (int?)x.MaLichHoc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Nội dung ghi vào <c>CaHoc.NoiDungBaiHoc</c> khi TẠO ca học.
+    /// <para>
+    /// <b>Ưu tiên 1:</b> nếu client gửi <c>noiDungBaiHoc</c> (API vẫn nhận, web cũ còn dùng) → dùng luôn.
+    /// </para>
+    /// <para>
+    /// <b>Ưu tiên 2:</b> suy ra từ syllabus của khóa qua <c>MaNoiDung</c> →
+    /// "Buổi N — Tiêu đề". Nhờ vậy WinForms đã bỏ ô nhập tay mà lưới "Ca học thực tế"
+    /// vẫn hiển thị đúng nội dung buổi học.
+    /// </para>
+    /// <para>
+    /// Không có cả hai (ca phát sinh ngoài khung) → NULL.
+    /// </para>
+    /// </summary>
+    private async Task<string?> TaoNoiDungBaiHocAsync(
+        CreateSessionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var tuClient = TextValue.Required(request.NoiDungBaiHoc);
+
+        if (!string.IsNullOrWhiteSpace(tuClient))
+        {
+            return tuClient.Trim();
+        }
+
+        if (request.MaNoiDung is not { } maNoiDung)
+        {
+            return null;
+        }
+
+        var nd = await _dbContext.NoiDungBaiHocs
+            .AsNoTracking()
+            .Where(x => x.MaNoiDung == maNoiDung)
+            .Select(x => new { x.SoBuoi, x.TieuDe })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (nd is null)
+        {
+            return null;
+        }
+
+        return TaoNoiDungBuoi(request.SoBuoi ?? nd.SoBuoi, nd.TieuDe);
     }
 
     public async Task<WriteOutcome> UpdateAsync(
@@ -795,19 +1068,16 @@ public sealed class SessionStore : ISessionStore
     /// </summary>
     public async Task<SessionSuggestionDto?> GetSuggestionAsync(
         int maLopHoc,
-        int maLichHoc,
+        int? maLichHoc,
         CancellationToken cancellationToken)
     {
-        var lich = await _dbContext.LichHocs
+        // Lịch định kỳ ĐANG ÁP DỤNG của lớp — lớp 2 buổi/tuần nên thường có 2 dòng.
+        var lichCuaLop = await _dbContext.LichHocs
             .AsNoTracking()
-            .Where(x => x.MaLichHoc == maLichHoc && x.MaLopHoc == maLopHoc)
+            .Where(x => x.MaLopHoc == maLopHoc && x.TrangThai != ScheduleStatuses.NgungApDung)
+            .OrderBy(x => x.ThuTrongTuan)
             .Select(x => new { x.MaLichHoc, x.MaPhongHoc, x.ThuTrongTuan, x.GioBatDau, x.GioKetThuc })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (lich is null)
-        {
-            return null;
-        }
+            .ToListAsync(cancellationToken);
 
         var lop = await _dbContext.LopHocs
             .AsNoTracking()
@@ -817,6 +1087,10 @@ public sealed class SessionStore : ISessionStore
                 x.MaLopHoc,
                 x.MaKhoaHoc,
                 x.NgayBatDau,
+                x.ThuBuoi1,
+                x.ThuBuoi2,
+                x.GioBatDau,
+                x.GioKetThuc,
                 SoBuoiKhoaHoc = x.KhoaHoc.SoBuoi
             })
             .FirstOrDefaultAsync(cancellationToken);
@@ -841,19 +1115,81 @@ public sealed class SessionStore : ISessionStore
             .DefaultIfEmpty(0)
             .Max() + 1;
 
-        // Ngày kế tiếp: sau buổi cuối cùng (hoặc từ ngày bắt đầu lớp) đúng thứ của lịch.
+        // QUY ƯỚC LỚP 2 BUỔI/TUẦN — buổi LẺ rơi vào "Thứ buổi 1", buổi CHẴN vào "Thứ buổi 2".
+        // Trước đây chỉ dùng thứ của 1 lịch nên buổi 2, 4, 6… bị dồn hết về Thứ buổi 1
+        // (cách nhau đúng 7 ngày) — đó là lỗi "lớp có Thứ 2 & Thứ 4 mà chỉ ra Thứ 2".
+        var laBuoiLe = soBuoiKeTiep % 2 == 1;
+        var thuMongMuon = laBuoiLe ? lop.ThuBuoi1 : lop.ThuBuoi2;
+
+        // Lớp khai 2 thứ nhưng mới có 1 DÒNG LỊCH → tự tạo dòng còn thiếu (copy phòng + giờ)
+        // để ca học gắn đúng lịch định kỳ của thứ đó thay vì để MaLichHoc = NULL.
+        if (lichCuaLop.Count > 0
+            && thuMongMuon is { } thuCanCo
+            && lichCuaLop.All(x => x.ThuTrongTuan != thuCanCo))
+        {
+            var mau = lichCuaLop.OrderBy(x => x.MaLichHoc).First();
+
+            await DamBaoLichChoLopAsync(
+                maLopHoc, lop.NgayBatDau, thuCanCo, mau.MaPhongHoc, mau.GioBatDau, mau.GioKetThuc, cancellationToken);
+
+            lichCuaLop = await _dbContext.LichHocs
+                .AsNoTracking()
+                .Where(x => x.MaLopHoc == maLopHoc && x.TrangThai != ScheduleStatuses.NgungApDung)
+                .OrderBy(x => x.ThuTrongTuan)
+                .Select(x => new { x.MaLichHoc, x.MaPhongHoc, x.ThuTrongTuan, x.GioBatDau, x.GioKetThuc })
+                .ToListAsync(cancellationToken);
+        }
+
+        // Chọn lịch: lịch đúng THỨ mong muốn → lịch client chỉ định → lịch đầu tiên của lớp.
+        var lich = (thuMongMuon is { } thu
+                        ? lichCuaLop.FirstOrDefault(x => x.ThuTrongTuan == thu)
+                        : null)
+                   ?? (maLichHoc is { } id ? lichCuaLop.FirstOrDefault(x => x.MaLichHoc == id) : null)
+                   ?? lichCuaLop.FirstOrDefault();
+
+        // Lớp CHƯA khai lịch định kỳ nào (hoặc client chỉ định lịch không thuộc lớp):
+        // vẫn trả gợi ý suy ra từ THÔNG TIN LỚP để thêm được ca học đầu tiên.
+        // MaLichHoc = null → lúc lưu, ca học sẽ tự tạo dòng lịch định kỳ.
+        if (lich is null && lichCuaLop.Count > 0 && maLichHoc is not null)
+        {
+            return null; // client chỉ định lịch sai → báo không tìm thấy
+        }
+
+        var thuCuaCa = thuMongMuon ?? lich?.ThuTrongTuan ?? lop.ThuBuoi1 ?? lop.ThuBuoi2;
+
+        if (thuCuaCa is not { } thuChot)
+        {
+            return null; // lớp chưa khai thứ nào → không thể suy ra ngày học
+        }
+
+        // Phòng + giờ: lịch định kỳ → thông tin lớp → ca học gần nhất của lớp.
+        var maPhongHoc = lich?.MaPhongHoc
+                         ?? await _dbContext.CaHocs
+                             .AsNoTracking()
+                             .Where(x => x.MaLopHoc == maLopHoc)
+                             .OrderByDescending(x => x.NgayHoc)
+                             .Select(x => (int?)x.MaPhongHoc)
+                             .FirstOrDefaultAsync(cancellationToken)
+                         ?? 0;
+
+        var gioBatDau = lich?.GioBatDau ?? lop.GioBatDau ?? new TimeOnly(18, 0);
+        var gioKetThuc = lich?.GioKetThuc ?? lop.GioKetThuc ?? gioBatDau.AddHours(2);
+
+        // Ngày kế tiếp: sau buổi cuối cùng (hoặc từ ngày bắt đầu lớp) đúng THỨ của buổi đó.
         var moc = caDaCo.Count == 0
             ? lop.NgayBatDau.AddDays(-1)
             : caDaCo.Max(x => x.NgayHoc);
 
-        var ngayHoc = TimNgayDauTien(moc.AddDays(1), lich.ThuTrongTuan);
+        var ngayHoc = TimNgayDauTien(moc.AddDays(1), (byte)thuChot);
 
-        // Phòng + tên phòng của lịch.
-        var phong = await _dbContext.PhongHocs
-            .AsNoTracking()
-            .Where(x => x.MaPhongHoc == lich.MaPhongHoc)
-            .Select(x => x.TenPhong)
-            .FirstOrDefaultAsync(cancellationToken);
+        // Phòng + tên phòng (lịch định kỳ → ca gần nhất → chưa xác định).
+        var phong = maPhongHoc <= 0
+            ? null
+            : await _dbContext.PhongHocs
+                .AsNoTracking()
+                .Where(x => x.MaPhongHoc == maPhongHoc)
+                .Select(x => x.TenPhong)
+                .FirstOrDefaultAsync(cancellationToken);
 
         // Phân công: GV chính / GV nước ngoài / trợ giảng đang hiệu lực.
         var phanCong = await _dbContext.PhanCongGiangDays
@@ -873,8 +1209,7 @@ public sealed class SessionStore : ISessionStore
             .FirstOrDefault(x => x.VaiTroPhanCong == AssignmentRoles.TroGiang)?.MaGiaoVien;
 
         // Quy ước: buổi LẺ (đầu tuần) → giáo viên nước ngoài; buổi CHẴN → giáo viên chính (Việt).
-        var laBuoiLe = soBuoiKeTiep % 2 == 1;
-
+        // `laBuoiLe` đã tính ở trên (dùng chung cho cả việc chọn thứ lẫn chọn giáo viên).
         var maGiaoVien = laBuoiLe
             ? maGiaoVienNuocNgoai ?? maGiaoVienChinh
             : maGiaoVienChinh ?? maGiaoVienNuocNgoai;
@@ -904,19 +1239,22 @@ public sealed class SessionStore : ISessionStore
 
         var canhBao = soBuoiKeTiep > soBuoiToiDa
             ? $"Lớp đã sinh đủ {soBuoiToiDa} buổi của khóa."
-            : noiDung is null
-                ? $"Khóa học chưa có nội dung cho buổi {soBuoiKeTiep}."
-                : null;
+            : lich is null
+                ? "Lớp chưa khai lịch định kỳ nào. Cứ chọn phòng rồi Lưu — "
+                  + "hệ thống sẽ tự tạo lịch định kỳ cho thứ này của lớp."
+                : noiDung is null
+                    ? $"Khóa học chưa có nội dung cho buổi {soBuoiKeTiep}."
+                    : null;
 
         return new SessionSuggestionDto
         {
             MaLopHoc = maLopHoc,
-            MaLichHoc = lich.MaLichHoc,
+            MaLichHoc = lich?.MaLichHoc,
             SoBuoi = soBuoiKeTiep,
             NgayHoc = ngayHoc,
-            GioBatDau = lich.GioBatDau,
-            GioKetThuc = lich.GioKetThuc,
-            MaPhongHoc = lich.MaPhongHoc,
+            GioBatDau = gioBatDau,
+            GioKetThuc = gioKetThuc,
+            MaPhongHoc = maPhongHoc,
             TenPhong = phong ?? string.Empty,
             MaGiaoVienThucTe = maGiaoVien,
             TenGiaoVienThucTe = tenGiaoVien,
@@ -1103,8 +1441,11 @@ public sealed class SessionStore : ISessionStore
             };
         }
 
-        var maLichLe = lichCuaLop.FirstOrDefault(x => x.ThuTrongTuan == thu1)?.MaLichHoc;
-        var maLichChan = lichCuaLop.FirstOrDefault(x => x.ThuTrongTuan == thu2)?.MaLichHoc;
+        var maLichLe = await DamBaoLichChoLopAsync(
+            lop.MaLopHoc, lop.NgayBatDau, thu1!.Value, maPhongHoc.Value, gioBatDau, gioKetThuc, cancellationToken);
+
+        var maLichChan = await DamBaoLichChoLopAsync(
+            lop.MaLopHoc, lop.NgayBatDau, thu2!.Value, maPhongHoc.Value, gioBatDau, gioKetThuc, cancellationToken);
 
         // Kỳ nghỉ (để dời buổi). Mỗi dòng là 1 KHOẢNG: DenNgay = null → nghỉ 1 ngày.
         var kyNghi = await _dbContext.NgayLes
@@ -1176,7 +1517,14 @@ public sealed class SessionStore : ISessionStore
             .AsNoTracking()
             .Where(x => x.MaPhongHoc == maPhongHoc.Value
                         && x.TrangThai != SessionStatuses.DaHuy)
-            .Select(x => new { x.NgayHoc, x.GioBatDau, x.GioKetThuc })
+            .Select(x => new
+            {
+                x.NgayHoc,
+                x.GioBatDau,
+                x.GioKetThuc,
+                MaLop = x.LopHoc.MaLop,
+                TenLop = x.LopHoc.TenLop
+            })
             .ToListAsync(cancellationToken);
 
         var ngayTao = new List<DateOnly>();
@@ -1215,14 +1563,17 @@ public sealed class SessionStore : ISessionStore
                 continue;
             }
 
-            var xungDotPhong = caTheoPhong.Any(
+            var caChiemPhong = caTheoPhong.FirstOrDefault(
                 x => x.NgayHoc == ngay
                      && x.GioBatDau < gioKetThuc
                      && gioBatDau < x.GioKetThuc);
 
-            if (xungDotPhong)
+            if (caChiemPhong is not null)
             {
-                ngayXungDot.Add(new GenerateConflict(ngay, "Phòng học đã có ca khác trùng giờ."));
+                ngayXungDot.Add(new GenerateConflict(
+                    ngay,
+                    $"Phòng đã bị lớp {caChiemPhong.MaLop} — {caChiemPhong.TenLop} chiếm "
+                    + $"({caChiemPhong.GioBatDau:HH\\:mm}–{caChiemPhong.GioKetThuc:HH\\:mm}) → đổi phòng hoặc đổi giờ."));
                 continue;
             }
 

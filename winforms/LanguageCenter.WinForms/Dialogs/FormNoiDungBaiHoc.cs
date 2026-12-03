@@ -4,30 +4,38 @@ using LanguageCenter.WinForms.UI;
 namespace LanguageCenter.WinForms.Dialogs;
 
 /// <summary>
-/// Nhập / sửa NỘI DUNG 20 BUỔI HỌC của một khóa.
+/// Nhập / sửa NỘI DUNG TỪNG BUỔI HỌC của một khóa.
 /// <para>
-/// Mỗi khóa cố định 20 buổi (10 tuần × 2 buổi). Khi sinh ca học, buổi thứ i
-/// sẽ tự lấy tiêu đề của dòng <c>SoBuoi = i</c> ở đây → cột "Nội dung" trong
-/// tab "Ca học thực tế" hiện đúng bài.
+/// Số dòng = <c>KhoaHoc.SoBuoi</c> của khóa đang chọn (20, 24, 40…),
+/// khóa chưa khai thì dùng 20. Khi sinh ca học, buổi thứ i sẽ tự lấy tiêu đề
+/// của dòng <c>SoBuoi = i</c> ở đây → cột "Nội dung" trong tab "Ca học thực tế"
+/// hiện đúng bài.
 /// </para>
 /// Gọi <c>GET|PUT /api/admin/lesson-contents</c>.
 /// </summary>
 public sealed class FormNoiDungBaiHoc : Form
 {
-    /// <summary>Khung đào tạo cố định 20 buổi.</summary>
-    private const int SoBuoiCoDinh = 20;
+    /// <summary>Khung MẶC ĐỊNH khi khóa chưa khai Số buổi.</summary>
+    private const int SoBuoiMacDinh = 20;
 
     private readonly IReadOnlyList<CourseListItemDto> _courses;
     private readonly int? _maKhoaHocChonSan;
 
     private readonly ComboBox _cboKhoaHoc = UiHelpers.CreateComboBox(420);
     private readonly DataGridView _grid = new();
+    private readonly Label _lblTieuDe = new();
     private readonly Label _lblThongBao = new();
     private readonly Label _lblDem = new();
-    private readonly Button _btnLuu = UiHelpers.CreatePrimaryButton("Lưu 20 buổi", 150, 36);
+    private readonly Button _btnLuu = UiHelpers.CreatePrimaryButton("Lưu nội dung", 150, 36);
     private readonly Button _btnDong = UiHelpers.CreateSecondaryButton("Đóng", 110, 36);
 
     private bool _dangNap;
+
+    /// <summary>Số buổi của KHÓA đang chọn — khóa quyết định (20, 24, 40…), không cứng 20.</summary>
+    private int SoBuoiDangChon
+        => _cboKhoaHoc.SelectedItem is KhoaHocItem khoa && khoa.SoBuoi > 0
+            ? khoa.SoBuoi
+            : SoBuoiMacDinh;
 
     public bool DataChanged { get; private set; }
 
@@ -38,7 +46,7 @@ public sealed class FormNoiDungBaiHoc : Form
         _courses = courses;
         _maKhoaHocChonSan = maKhoaHocChonSan;
 
-        Text = "Nội dung 20 buổi học";
+        Text = "Nội dung buổi học";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
         MinimumSize = new Size(880, 560);
@@ -60,14 +68,12 @@ public sealed class FormNoiDungBaiHoc : Form
 
     private void DungGiaoDien()
     {
-        Controls.Add(new Label
-        {
-            Text = "NỘI DUNG 20 BUỔI HỌC",
-            Font = Theme.FontHeading,
-            ForeColor = Theme.Primary,
-            AutoSize = true,
-            Location = new Point(24, 18)
-        });
+        _lblTieuDe.Text = $"NỘI DUNG {SoBuoiMacDinh} BUỔI HỌC";
+        _lblTieuDe.Font = Theme.FontHeading;
+        _lblTieuDe.ForeColor = Theme.Primary;
+        _lblTieuDe.AutoSize = true;
+        _lblTieuDe.Location = new Point(24, 18);
+        Controls.Add(_lblTieuDe);
 
         Controls.Add(new Label
         {
@@ -163,7 +169,7 @@ public sealed class FormNoiDungBaiHoc : Form
 
         foreach (var c in _courses.OrderBy(c => c.TenKhoaHoc))
         {
-            _cboKhoaHoc.Items.Add(new KhoaHocItem(c.MaKhoaHoc, c.TenKhoaHoc));
+            _cboKhoaHoc.Items.Add(new KhoaHocItem(c.MaKhoaHoc, c.TenKhoaHoc, c.SoBuoi));
         }
 
         if (_cboKhoaHoc.Items.Count == 0)
@@ -192,13 +198,20 @@ public sealed class FormNoiDungBaiHoc : Form
         _dangNap = false;
     }
 
-    /// <summary>Tải nội dung đã lưu của khóa và luôn dựng đủ 20 dòng.</summary>
+    /// <summary>Tải nội dung đã lưu của khóa và dựng đủ số dòng theo Số buổi của khóa.</summary>
     private async Task NapNoiDungAsync()
     {
         if (_cboKhoaHoc.SelectedItem is not KhoaHocItem khoa)
         {
             return;
         }
+
+        // Số buổi do KHÓA quyết định (20, 24, 40…) — đổi khóa thì lưới dựng lại theo số đó.
+        var soBuoi = SoBuoiDangChon;
+
+        _lblTieuDe.Text = $"NỘI DUNG {soBuoi} BUỔI HỌC";
+        _btnLuu.Text = $"Lưu {soBuoi} buổi";
+        Text = $"Nội dung {soBuoi} buổi học — {khoa.TenKhoaHoc}";
 
         _lblThongBao.Text = string.Empty;
         UseWaitCursor = true;
@@ -220,7 +233,7 @@ public sealed class FormNoiDungBaiHoc : Form
 
         _grid.Rows.Clear();
 
-        for (var buoi = 1; buoi <= SoBuoiCoDinh; buoi++)
+        for (var buoi = 1; buoi <= soBuoi; buoi++)
         {
             daLuu.TryGetValue(buoi, out var nd);
 
@@ -232,11 +245,11 @@ public sealed class FormNoiDungBaiHoc : Form
                 nd?.LoaiBuoi is "Buổi thi" or "Kiểm tra" ? nd.LoaiBuoi : "Buổi học");
         }
 
-        var soDaCo = daLuu.Count;
+        var soDaCo = daLuu.Keys.Count(b => b >= 1 && b <= soBuoi);
         _lblDem.Text = soDaCo == 0
-            ? "Khóa này chưa có nội dung — hãy nhập đủ 20 buổi."
-            : $"Đã có {soDaCo}/{SoBuoiCoDinh} buổi có nội dung.";
-        _lblDem.ForeColor = soDaCo == SoBuoiCoDinh ? Theme.Success : Theme.Warning;
+            ? $"Khóa này chưa có nội dung — hãy nhập đủ {soBuoi} buổi."
+            : $"Đã có {soDaCo}/{soBuoi} buổi có nội dung.";
+        _lblDem.ForeColor = soDaCo == soBuoi ? Theme.Success : Theme.Warning;
     }
 
     private async Task LuuAsync()
@@ -287,7 +300,7 @@ public sealed class FormNoiDungBaiHoc : Form
         if (thieuTieuDe.Count > 0)
         {
             _lblThongBao.Text = $"Buổi {string.Join(", ", thieuTieuDe)} chưa có tiêu đề. "
-                + "Hãy nhập tiêu đề cho đủ 20 buổi (hoặc để trống cả dòng).";
+                + $"Hãy nhập tiêu đề cho đủ {SoBuoiDangChon} buổi (hoặc để trống cả dòng).";
             return;
         }
 
@@ -318,7 +331,7 @@ public sealed class FormNoiDungBaiHoc : Form
         var soLuu = result.Data?.Count(x => !string.IsNullOrWhiteSpace(x.TieuDe)) ?? items.Count;
 
         MessageBox.Show(FindForm(),
-            $"Đã lưu nội dung {soLuu}/{SoBuoiCoDinh} buổi học cho khóa:\n   • {khoa.TenKhoaHoc}\n\n"
+            $"Đã lưu nội dung {soLuu}/{SoBuoiDangChon} buổi học cho khóa:\n   • {khoa.TenKhoaHoc}\n\n"
             + "Khi bấm 'Sinh ca học' ở màn Lịch học, cột Nội dung sẽ tự lấy theo đúng buổi.",
             "Lưu thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
@@ -352,7 +365,7 @@ public sealed class FormNoiDungBaiHoc : Form
         await NapNoiDungAsync();
     }
 
-    private sealed record KhoaHocItem(int MaKhoaHoc, string TenKhoaHoc)
+    private sealed record KhoaHocItem(int MaKhoaHoc, string TenKhoaHoc, int SoBuoi)
     {
         public override string ToString() => TenKhoaHoc;
     }

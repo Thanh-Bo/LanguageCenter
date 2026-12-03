@@ -41,7 +41,15 @@ public interface ITeachingAssignmentStore
 
     /// <summary>
     /// Tìm xung đột thời khóa biểu giữa lớp đang phân công và các lớp KHÁC mà người này đang dạy.
-    /// So sánh trên <c>LichHoc</c> (thứ trong tuần + giờ + khoảng ngày áp dụng).
+    /// <para>
+    /// So sánh theo <b>lịch tuần hiệu lực</b> của từng lớp:
+    /// dòng <c>LichHoc</c> đang áp dụng (thứ + giờ + khoảng ngày), và với thứ <b>chưa có</b>
+    /// dòng lịch thì dùng <c>LopHoc.ThuBuoi1/ThuBuoi2</c> + giờ học của lớp.
+    /// </para>
+    /// <para>
+    /// Nhờ vậy phân công bị chặn trùng NGAY khi lưu, không phải đợi tới lúc tạo ca học —
+    /// kể cả lớp chưa được khai báo "Lịch học tuần".
+    /// </para>
     /// </summary>
     Task<IReadOnlyList<TeachingScheduleConflict>> FindScheduleConflictsAsync(
         int maLopHoc,

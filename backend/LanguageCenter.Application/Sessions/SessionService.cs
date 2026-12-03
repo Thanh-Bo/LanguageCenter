@@ -61,6 +61,11 @@ public sealed class SessionService : ISessionService
         CreateSessionRequest request,
         CancellationToken cancellationToken)
     {
+        // MỖI BUỔI CỐ ĐỊNH 2 GIỜ: chuẩn hoá NGAY TỪ ĐẦU để validate, kiểm tra trùng giờ
+        // và giá trị lưu xuống DB luôn khớp nhau (trước đây client gửi giờ kết thúc
+        // tùy ý: kiểm tra trùng giờ dùng giờ client còn DB lưu giờ bắt đầu + 2h).
+        request.GioKetThuc = request.GioBatDau.AddHours(2);
+
         var errors = new List<string>();
 
         ValidateTimes(request.GioBatDau, request.GioKetThuc, request.NgayHoc, errors);
@@ -155,7 +160,11 @@ public sealed class SessionService : ISessionService
 
         var ngayHoc = request.NgayHoc ?? current.NgayHoc;
         var gioBatDau = request.GioBatDau ?? current.GioBatDau;
-        var gioKetThuc = request.GioKetThuc ?? current.GioKetThuc;
+
+        // MỖI BUỔI CỐ ĐỊNH 2 GIỜ: giờ kết thúc LUÔN = giờ bắt đầu + 2h.
+        // Không tin giá trị client gửi (trước đây kiểm tra trùng giờ dùng giờ client
+        // còn lưu xuống DB lại dùng +2h → hai bên lệch nhau).
+        var gioKetThuc = gioBatDau.AddHours(2);
         var maPhongHoc = request.MaPhongHoc ?? current.MaPhongHoc;
         var maGiaoVien = request.MaGiaoVienThucTe ?? current.MaGiaoVienThucTe;
         var maTroGiang = request.MaTroGiangThucTe ?? current.MaTroGiangThucTe;
@@ -328,14 +337,17 @@ public sealed class SessionService : ISessionService
 
     public async Task<OperationResult<SessionSuggestionDto>> GetSuggestionAsync(
         int maLopHoc,
-        int maLichHoc,
+        int? maLichHoc,
         CancellationToken cancellationToken)
     {
         var suggestion = await _sessionStore.GetSuggestionAsync(maLopHoc, maLichHoc, cancellationToken);
 
         return suggestion is null
             ? OperationResult<SessionSuggestionDto>.NotFound(
-                $"Không tìm thấy lịch có id = {maLichHoc} thuộc lớp có id = {maLopHoc}.")
+                maLichHoc is { } id
+                    ? $"Không tìm thấy lịch có id = {id} thuộc lớp có id = {maLopHoc}."
+                    : $"Lớp có id = {maLopHoc} chưa khai 'Thứ buổi 1 / Thứ buổi 2' nên chưa suy ra được ngày học. "
+                      + "Hãy vào Lớp học → Sửa lớp để đặt thứ học.")
             : OperationResult<SessionSuggestionDto>.Ok(suggestion);
     }
 
@@ -562,6 +574,12 @@ public sealed class SessionService : ISessionService
             errors.Add("Giờ bắt đầu là bắt buộc.");
         }
 
+        // Mỗi buổi cố định 2 GIỜ → giờ bắt đầu phải trước 22:00 để kết thúc trong cùng ngày.
+        if (gioBatDau >= new TimeOnly(22, 0))
+        {
+            errors.Add("Ca học kéo dài 2 giờ nên giờ bắt đầu phải trước 22:00.");
+        }
+
         if (gioKetThuc == default)
         {
             errors.Add("Giờ kết thúc là bắt buộc.");
@@ -633,32 +651,71 @@ public sealed class SessionService : ISessionService
         int? exceptId,
         CancellationToken cancellationToken)
     {
-        if (await _sessionStore.HasRoomConflictAsync(
-                maPhongHoc, ngayHoc, gioBatDau, gioKetThuc, exceptId, cancellationToken))
-        {
-            return "Phòng học đã có ca học khác trùng giờ trong cùng ngày.";
-        }
+        var gv = string.IsNullOrWhiteSpace(maGiaoVien) ? null : maGiaoVien.Trim();
+        var tg = string.IsNullOrWhiteSpace(maTroGiang) ? null : maTroGiang.Trim();
 
-        if (!string.IsNullOrWhiteSpace(maGiaoVien)
-            && await _sessionStore.HasTeacherConflictAsync(
-                maGiaoVien.Trim(), ngayHoc, gioBatDau, gioKetThuc, exceptId, cancellationToken))
-        {
-            return $"Giáo viên '{maGiaoVien.Trim()}' đã có ca học khác trùng giờ trong cùng ngày.";
-        }
+        // 1 query lấy mọi ca chồng giờ trong ngày → báo lỗi CỤ THỂ (lớp nào, mấy giờ).
+        var trung = await _sessionStore.FindConflictsAsync(
+            maPhongHoc, ngayHoc, gioBatDau, gioKetThuc, gv, tg, exceptId, cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(maTroGiang)
-            && await _sessionStore.HasTeacherConflictAsync(
-                maTroGiang.Trim(), ngayHoc, gioBatDau, gioKetThuc, exceptId, cancellationToken))
+        if (trung.Count > 0)
         {
-            return $"Trợ giảng '{maTroGiang.Trim()}' đã có ca học khác trùng giờ trong cùng ngày.";
+            var trungPhong = trung.Where(x => x.MaPhongHoc == maPhongHoc).ToList();
+
+            if (trungPhong.Count > 0)
+            {
+                return $"Phòng '{trungPhong[0].TenPhong}' đã có ca học trùng giờ: {MoTaCacCa(trungPhong)}. "
+                       + "Hãy chọn phòng khác hoặc đổi giờ.";
+            }
+
+            if (gv is not null)
+            {
+                var trungGv = trung
+                    .Where(x => x.MaGiaoVien == gv || x.MaTroGiang == gv)
+                    .ToList();
+
+                if (trungGv.Count > 0)
+                {
+                    return $"Giáo viên '{gv}' đã có ca dạy trùng giờ: {MoTaCacCa(trungGv)}. "
+                           + "Hãy chọn giáo viên khác hoặc đổi giờ.";
+                }
+            }
+
+            if (tg is not null)
+            {
+                var trungTg = trung
+                    .Where(x => x.MaGiaoVien == tg || x.MaTroGiang == tg)
+                    .ToList();
+
+                if (trungTg.Count > 0)
+                {
+                    return $"Trợ giảng '{tg}' đã có ca trùng giờ: {MoTaCacCa(trungTg)}. "
+                           + "Hãy chọn trợ giảng khác hoặc đổi giờ.";
+                }
+            }
         }
 
         if (await _sessionStore.HasSameClassSameDayAsync(maLopHoc, ngayHoc, exceptId, cancellationToken))
         {
-            return "Lớp này đã có ca học trong cùng ngày.";
+            return $"Lớp này đã có ca học trong ngày {ngayHoc:dd/MM/yyyy}.";
         }
 
         return null;
+    }
+
+    /// <summary>Mô tả tối đa 3 ca bị trùng: "lớp A — Tên · 18:00–20:00 · 07/12/2026".</summary>
+    private static string MoTaCacCa(IReadOnlyList<SessionConflictInfo> ca)
+    {
+        var dong = ca
+            .Take(3)
+            .Select(
+                x => $"lớp {x.MaLop} — {x.TenLop} "
+                     + $"({x.GioBatDau:HH\\:mm}–{x.GioKetThuc:HH\\:mm}, {x.NgayHoc:dd/MM/yyyy})")
+            .ToList();
+
+        var conLai = ca.Count > dong.Count ? $" (và {ca.Count - dong.Count} ca khác)" : string.Empty;
+
+        return string.Join("; ", dong) + conLai;
     }
 
     private static bool IsEmptyUpdate(UpdateSessionRequest request)

@@ -238,8 +238,9 @@ public sealed class FormDangKyHoc : Form
 
         foreach (var hv in nguon.OrderBy(h => h.MaHocVien))
         {
-            _cboHocVien.Items.Add(new HocVienItem(hv.MaHocVien,
-                $"{hv.MaHocVien} — {hv.HoTen} ({hv.TrangThaiHocTap})"));
+            // KHÔNG kèm trạng thái học tập trong nhãn: ô này chỉ để CHỌN học viên,
+            // trạng thái đã có ở màn Quản lý học viên.
+            _cboHocVien.Items.Add(new HocVienItem(hv.MaHocVien, $"{hv.MaHocVien} — {hv.HoTen}"));
         }
 
         if (_cboHocVien.Items.Count == 0)

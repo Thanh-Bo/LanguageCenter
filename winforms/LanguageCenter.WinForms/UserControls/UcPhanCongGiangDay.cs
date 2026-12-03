@@ -155,11 +155,17 @@ public partial class UcPhanCongGiangDay : UserControl
 
     private void FillStats()
     {
-        var gvChinh = _all.Count(a => a.VaiTroPhanCong == "Giáo viên chính" && a.MaGiaoVien is not null);
-        var gvNuocNgoai = _all.Count(a => a.VaiTroPhanCong == "Giáo viên nước ngoài" && a.MaGiaoVien is not null);
-        var troGiang = _all.Count(a => a.VaiTroPhanCong == "Trợ giảng" && a.MaGiaoVien is not null);
-        var choPhanCong = _all.Count(a => a.MaGiaoVien is null);
-        var lopDaPhanCong = _all
+        // CHỈ tính phân công CÒN HIỆU LỰC — bản ghi "Đã hủy" / "Đã kết thúc" là lịch sử,
+        // nếu tính cả sẽ đội số liệu lên (ví dụ 1 GV Việt thành 2 sau khi hủy rồi phân công lại).
+        var conHieuLuc = _all
+            .Where(a => a.TrangThai is not ("Đã hủy" or "Đã kết thúc"))
+            .ToList();
+
+        var gvChinh = conHieuLuc.Count(a => a.VaiTroPhanCong == "Giáo viên chính" && a.MaGiaoVien is not null);
+        var gvNuocNgoai = conHieuLuc.Count(a => a.VaiTroPhanCong == "Giáo viên nước ngoài" && a.MaGiaoVien is not null);
+        var troGiang = conHieuLuc.Count(a => a.VaiTroPhanCong == "Trợ giảng" && a.MaGiaoVien is not null);
+        var choPhanCong = conHieuLuc.Count(a => a.MaGiaoVien is null);
+        var lopDaPhanCong = conHieuLuc
             .Where(a => a.MaGiaoVien is not null)
             .Select(a => a.MaLopHoc)
             .Distinct()
@@ -169,7 +175,7 @@ public partial class UcPhanCongGiangDay : UserControl
             : 0m;
 
         tblStats.Controls.Clear();
-        tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Tổng lượt phân công", $"{_all.Count} Phân công", $"{choPhanCong} khung chờ phân công", Theme.Primary), 0, 0);
+        tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Tổng lượt phân công", $"{conHieuLuc.Count} Phân công", $"{choPhanCong} khung chờ phân công", Theme.Primary), 0, 0);
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Giáo viên", $"{gvChinh} GV Việt · {gvNuocNgoai} GV NN", "Buổi đầu tuần do GV nước ngoài dạy", Theme.Success), 1, 0);
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Trợ giảng học vụ", $"{troGiang} Trợ giảng", "Hỗ trợ chấm bài & học thuật", Theme.Purple), 2, 0);
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Tiến độ giảng dạy", $"{tienDo}%", $"{lopDaPhanCong}/{_classes.Count} lớp đã có nhân sự", Theme.Warning), 3, 0);

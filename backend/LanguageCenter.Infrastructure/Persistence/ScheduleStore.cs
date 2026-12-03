@@ -151,6 +151,63 @@ public sealed class ScheduleStore : IScheduleStore
             .AsNoTracking()
             .CountAsync(x => x.MaLichHoc == maLichHoc, cancellationToken);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RoomScheduleConflict>> FindRoomConflictsAsync(
+        int maPhongHoc,
+        int thuTrongTuan,
+        TimeOnly gioBatDau,
+        TimeOnly gioKetThuc,
+        DateOnly ngayApDungTu,
+        DateOnly? ngayApDungDen,
+        int? exceptId,
+        CancellationToken cancellationToken)
+    {
+        var thu = (byte)thuTrongTuan;
+        var end = ngayApDungDen ?? MaxDate;
+
+        // Đọc anonymous type rồi mới map sang record — tránh để EF dịch constructor projection.
+        var tho = await _dbContext.LichHocs
+            .AsNoTracking()
+            .Where(
+                x => x.MaPhongHoc == maPhongHoc
+                     && x.ThuTrongTuan == thu
+                     && x.TrangThai != ScheduleStatuses.NgungApDung
+                     // Giờ chồng lấn
+                     && x.GioBatDau < gioKetThuc
+                     && gioBatDau < x.GioKetThuc
+                     // Khoảng ngày chồng lấn
+                     && x.NgayApDungTu <= end
+                     && (x.NgayApDungDen ?? MaxDate) >= ngayApDungTu
+                     && (exceptId == null || x.MaLichHoc != exceptId))
+            .OrderBy(x => x.NgayApDungTu)
+            .Select(x => new
+            {
+                x.MaLichHoc,
+                MaLop = x.LopHoc.MaLop,
+                TenLop = x.LopHoc.TenLop,
+                TenPhong = x.PhongHoc.TenPhong,
+                x.ThuTrongTuan,
+                x.GioBatDau,
+                x.GioKetThuc,
+                x.NgayApDungTu,
+                x.NgayApDungDen
+            })
+            .ToListAsync(cancellationToken);
+
+        return tho
+            .Select(x => new RoomScheduleConflict(
+                x.MaLichHoc,
+                x.MaLop,
+                x.TenLop,
+                x.TenPhong,
+                x.ThuTrongTuan,
+                x.GioBatDau,
+                x.GioKetThuc,
+                x.NgayApDungTu,
+                x.NgayApDungDen))
+            .ToList();
+    }
+
     public async Task<WriteResult> CreateAsync(
         CreateScheduleRequest request,
         CancellationToken cancellationToken)

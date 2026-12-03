@@ -89,7 +89,9 @@ partial class FormSuaGiaoVien
         DatNhanVaDieuKhien("Email *", txtEmail);
 
         ChuanHoa(textBox: txtSoDienThoai);
-        DatNhanVaDieuKhien("Số điện thoại *", txtSoDienThoai);
+        DatNhanVaDieuKhien(
+            ChoPhepSoQuocTe ? "Số điện thoại (không bắt buộc)" : "Số điện thoại *",
+            txtSoDienThoai);
 
         ChuanHoa(textBox: txtDiaChi);
         DatNhanVaDieuKhien("Địa chỉ *", txtDiaChi);
@@ -100,6 +102,14 @@ partial class FormSuaGiaoVien
         numSoNamKinhNghiem.Width = 140;
         numSoNamKinhNghiem.Font = Theme.FontRegular;
         DatNhanVaDieuKhien("Số năm kinh nghiệm", numSoNamKinhNghiem);
+
+        // ---- Ngày vào làm: áp dụng cho CẢ giáo viên và trợ giảng (không chỉ nhân viên). ----
+        // ShowCheckBox: bỏ tick = "chưa xác định" (cột NgayVaoLam cho phép NULL).
+        _dtpNgayVaoLam.ShowCheckBox = true;
+        _dtpNgayVaoLam.Checked = true;
+        _dtpNgayVaoLam.Value = DateTime.Today;
+        ChuanHoaNgay(_dtpNgayVaoLam);
+        DatNhanVaDieuKhien("Ngày vào làm", _dtpNgayVaoLam);
 
         // ---- Chỉ có ý nghĩa với hồ sơ đã tồn tại ----
         if (_isEditMode)

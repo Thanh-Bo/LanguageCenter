@@ -245,6 +245,9 @@ public sealed class AttendanceService : IAttendanceService
 
     /// <summary>
     /// Trả về <c>null</c> nếu được phép điểm danh, ngược lại trả về lý do từ chối.
+    /// <para>
+    /// THỨ TỰ KIỂM TRA: ngày → KHUNG GIỜ của ca → trạng thái ca → quyền của người gọi.
+    /// </para>
     /// </summary>
     private async Task<string?> EvaluatePermissionAsync(
         int maCaHoc,
@@ -258,13 +261,31 @@ public sealed class AttendanceService : IAttendanceService
             return $"Không tìm thấy ca học có id = {maCaHoc}.";
         }
 
+        var bayGio = DateTime.Now;
+        var today = DateOnly.FromDateTime(bayGio);
+
         // Không cho điểm danh TRƯỚC ngày học: cả 20 buổi vừa sinh đều ở trạng thái
         // "Chưa diễn ra" nên chỉ dựa vào trạng thái là chưa đủ.
-        var today = DateOnly.FromDateTime(DateTime.Today);
-
         if (session.NgayHoc > today)
         {
             return $"Chưa tới ngày học ({session.NgayHoc:dd/MM/yyyy}) nên chưa thể điểm danh.";
+        }
+
+        // SIẾT KHUNG GIỜ: ca 18:00–20:00 thì chỉ điểm danh 18:00–20:00 đúng ngày học.
+        // Quản trị viên / học vụ được miễn để điểm danh bù hoặc xử lý ngoại lệ.
+        var moLuc = session.NgayHoc.ToDateTime(session.GioBatDau).AddMinutes(-AttendanceRules.PhutMoTruoc);
+        var dongLuc = session.NgayHoc.ToDateTime(session.GioKetThuc).AddMinutes(AttendanceRules.PhutDongSau);
+
+        if (!actor.IsStaff && (bayGio < moLuc || bayGio > dongLuc))
+        {
+            var khung = $"{moLuc:HH\\:mm}–{dongLuc:HH\\:mm} ngày {session.NgayHoc:dd/MM/yyyy}";
+
+            return bayGio < moLuc
+                ? $"Chưa tới giờ điểm danh. Ca học bắt đầu {session.GioBatDau:HH\\:mm} "
+                  + $"nên chỉ được điểm danh trong khung {khung} (bây giờ {bayGio:HH\\:mm})."
+                : $"Đã quá giờ điểm danh. Ca học kết thúc {session.GioKetThuc:HH\\:mm} "
+                  + $"nên chỉ được điểm danh trong khung {khung} (bây giờ {bayGio:HH\\:mm}). "
+                  + "Vui lòng nhờ quản trị viên điểm danh bù.";
         }
 
         if (!SessionStatuses.CanTakeAttendance(session.TrangThai))

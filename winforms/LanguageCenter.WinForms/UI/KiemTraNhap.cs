@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace LanguageCenter.WinForms.UI;
@@ -95,16 +96,28 @@ public static class KiemTraNhap
     }
 
     /// <summary>
-    /// Số điện thoại: không bắt buộc; nếu nhập thì <b>chỉ chữ số</b>, <b>bắt đầu bằng số 0</b>
-    /// và <b>đúng 10 chữ số</b>.
+    /// Số điện thoại: không bắt buộc; nếu nhập thì kiểm tra theo <paramref name="choPhepQuocTe"/>.
+    /// <para>
+    /// <c>false</c> — số Việt Nam: chỉ chữ số, bắt đầu bằng 0, đúng 10 chữ số
+    /// (khớp <c>TextValue.IsPlausiblePhone</c> ở backend).
+    /// </para>
+    /// <para>
+    /// <c>true</c> — số quốc tế (giáo viên nước ngoài): cho dấu <c>+</c> ở đầu và
+    /// khoảng trắng / <c>-</c> <c>.</c> <c>(</c> <c>)</c>; 8–15 chữ số, tối đa 20 ký tự.
+    /// </para>
     /// </summary>
-    public static bool SoDienThoai(TextBox textBox, string tenTruong, List<string> loi)
+    public static bool SoDienThoai(TextBox textBox, string tenTruong, List<string> loi, bool choPhepQuocTe = false)
     {
         var value = textBox.Text.Trim();
 
         if (value.Length == 0)
         {
             return true;
+        }
+
+        if (choPhepQuocTe)
+        {
+            return SoDienThoaiQuocTe(textBox, tenTruong, value, loi);
         }
 
         if (value.Any(c => !char.IsDigit(c)))
@@ -131,17 +144,68 @@ public static class KiemTraNhap
         return true;
     }
 
-    /// <summary>
-    /// Chặn ngay khi gõ: chỉ cho nhập chữ số, tối đa <paramref name="maxLength"/> ký tự
-    /// và luôn bắt đầu bằng 0 (tự thêm 0 nếu người dùng gõ số khác trước).
-    /// </summary>
-    public static void ChiNhapSoDienThoai(TextBox textBox)
+    /// <summary>Số quốc tế: <c>+</c> tuỳ chọn ở đầu, 8–15 chữ số, tối đa 20 ký tự.</summary>
+    private static bool SoDienThoaiQuocTe(TextBox textBox, string tenTruong, string value, List<string> loi)
     {
-        textBox.MaxLength = 10;
+        if (value.Length > 20)
+        {
+            DanhDauLoi(textBox);
+            loi.Add($"{tenTruong}: tối đa 20 ký tự (hiện có {value.Length}).");
+            return false;
+        }
+
+        var thanSo = value.StartsWith('+') ? value[1..] : value;
+
+        if (thanSo.Length == 0)
+        {
+            DanhDauLoi(textBox);
+            loi.Add($"{tenTruong}: không hợp lệ (chỉ có dấu '+').");
+            return false;
+        }
+
+        if (thanSo.Any(c => !char.IsDigit(c) && c is not (' ' or '-' or '.' or '(' or ')')))
+        {
+            DanhDauLoi(textBox);
+            loi.Add($"{tenTruong}: số quốc tế chỉ được chứa chữ số, khoảng trắng và các dấu + - . ( ).");
+            return false;
+        }
+
+        var soChuSo = thanSo.Count(char.IsDigit);
+
+        if (soChuSo is < 8 or > 15)
+        {
+            DanhDauLoi(textBox);
+            loi.Add($"{tenTruong}: số quốc tế phải có từ 8 đến 15 chữ số (hiện có {soChuSo}).");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Chặn ngay khi gõ.
+    /// <para>Số Việt Nam: chỉ chữ số, tối đa 10 ký tự.</para>
+    /// <para>
+    /// Số quốc tế (<paramref name="choPhepQuocTe"/>): cho <c>+</c> ở đầu cùng khoảng trắng và
+    /// <c>-</c> <c>.</c> <c>(</c> <c>)</c>, tối đa 20 ký tự (khớp cột <c>GiaoVien.SoDienThoai</c>).
+    /// </para>
+    /// </summary>
+    public static void ChiNhapSoDienThoai(TextBox textBox, bool choPhepQuocTe = false)
+    {
+        textBox.MaxLength = choPhepQuocTe ? 20 : 10;
 
         textBox.KeyPress += (_, e) =>
         {
-            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+            if (char.IsControl(e.KeyChar) || char.IsDigit(e.KeyChar))
+            {
+                return;
+            }
+
+            var hopLe = choPhepQuocTe
+                        && (e.KeyChar is ' ' or '-' or '.' or '(' or ')'
+                            || (e.KeyChar == '+' && textBox.SelectionStart == 0));
+
+            if (!hopLe)
             {
                 e.Handled = true;
             }
@@ -149,12 +213,26 @@ public static class KiemTraNhap
 
         textBox.TextChanged += (_, _) =>
         {
-            var digits = new string(textBox.Text.Where(char.IsDigit).ToArray());
+            var loc = new StringBuilder();
 
-            if (digits != textBox.Text)
+            foreach (var c in textBox.Text)
             {
-                textBox.Text = digits;
-                textBox.SelectionStart = digits.Length;
+                if (char.IsDigit(c) || (choPhepQuocTe && c is ' ' or '-' or '.' or '(' or ')'))
+                {
+                    loc.Append(c);
+                }
+                else if (choPhepQuocTe && c == '+' && loc.Length == 0)
+                {
+                    loc.Append(c);
+                }
+            }
+
+            var sach = loc.ToString();
+
+            if (sach != textBox.Text)
+            {
+                textBox.Text = sach;
+                textBox.SelectionStart = sach.Length;
             }
         };
     }
@@ -496,6 +574,16 @@ public static class KiemTraNhap
             }
 
             var dayNoiDung = _label.Bottom;
+
+            // Mọi control anh em (không dock) đều phải nằm trong form, kể cả control
+            // KHÔNG bị đẩy bởi nhãn này (trước đây chỉ xét _duoi nên nút bị cắt mép dưới).
+            foreach (Control con in _form.Controls)
+            {
+                if (con.Dock == DockStyle.None && !con.IsDisposed)
+                {
+                    dayNoiDung = Math.Max(dayNoiDung, con.Bottom);
+                }
+            }
 
             foreach (var (control, _) in _duoi)
             {

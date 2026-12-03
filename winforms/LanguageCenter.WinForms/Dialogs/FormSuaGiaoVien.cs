@@ -9,13 +9,20 @@ namespace LanguageCenter.WinForms.Dialogs;
 /// </para>
 /// <para>
 /// Ngày sinh luôn có (ai cũng có ngày sinh) và Giới tính chỉ chọn trong dropdown.
-/// Ngày vào làm đã bỏ khỏi form.
+/// Ngày vào làm có ô chọn ngày kèm checkbox: mặc định là hôm nay khi tạo mới,
+/// bỏ tick = "chưa xác định" (hồ sơ cũ chưa có dữ liệu).
 /// </para>
 public partial class FormSuaGiaoVien : Form
 {
     private readonly string? _teacherId;
     private readonly bool _isEditMode;
     private readonly string _loaiGiaoVien;
+
+    /// <summary>
+    /// Ngày vào làm — có checkbox để biểu diễn "chưa xác định" (cột DB cho phép NULL).
+    /// Dùng chung cho giáo viên trong nước, giáo viên nước ngoài và trợ giảng.
+    /// </summary>
+    private readonly DateTimePicker _dtpNgayVaoLam = new();
 
     public bool DataChanged { get; private set; }
 
@@ -24,6 +31,12 @@ public partial class FormSuaGiaoVien : Form
 
     /// <summary>Tab Trợ giảng hay không (chỉ ảnh hưởng nhãn hiển thị).</summary>
     private bool LaTroGiang => _loaiGiaoVien == TeacherTypes.TroGiang;
+
+    /// <summary>
+    /// Hồ sơ giáo viên nước ngoài: SĐT không bắt buộc và chấp nhận định dạng quốc tế
+    /// (+1 415 555 0123, +44 20 7946 0958...). Giáo viên trong nước / trợ giảng vẫn là số VN 10 chữ số.
+    /// </summary>
+    private bool ChoPhepSoQuocTe => _loaiGiaoVien == TeacherTypes.GiaoVienNuocNgoai;
 
     /// Chế độ tạo mới.
     /// <param name="loaiGiaoVien">Giáo viên / Giáo viên nước ngoài / Trợ giảng.</param>
@@ -55,8 +68,13 @@ public partial class FormSuaGiaoVien : Form
     {
         btnCancel.Click += (_, _) => Close();
 
-        // Ô SĐT: chỉ cho gõ chữ số, tối đa 10 ký tự.
-        UI.KiemTraNhap.ChiNhapSoDienThoai(txtSoDienThoai);
+        // Ô SĐT: giáo viên nước ngoài cho phép số quốc tế; còn lại chỉ gõ chữ số, tối đa 10 ký tự.
+        UI.KiemTraNhap.ChiNhapSoDienThoai(txtSoDienThoai, ChoPhepSoQuocTe);
+
+        if (ChoPhepSoQuocTe)
+        {
+            txtSoDienThoai.PlaceholderText = "Không bắt buộc — ví dụ: +1 415 555 0123";
+        }
     }
 
     private void ConfigureForCreateMode()
@@ -122,6 +140,17 @@ public partial class FormSuaGiaoVien : Form
             : DateTime.Today.AddYears(-25);
 
         cboTrangThai.SelectedItem = teacher.TrangThai;
+
+        // Ngày vào làm: hồ sơ cũ có thể chưa có → để trống thay vì tự bịa ngày hôm nay.
+        if (teacher.NgayVaoLam is { } ngayVaoLam)
+        {
+            _dtpNgayVaoLam.Value = ngayVaoLam.ToDateTime(TimeOnly.MinValue);
+            _dtpNgayVaoLam.Checked = true;
+        }
+        else
+        {
+            _dtpNgayVaoLam.Checked = false;
+        }
 
         // Ưu tiên nội dung gõ tay; hồ sơ cũ chưa có thì lấy từ bảng BangCap / ChungChi (nếu có).
         _txtBangCap.Text = !string.IsNullOrWhiteSpace(teacher.GhiChuBangCap)
@@ -197,6 +226,7 @@ public partial class FormSuaGiaoVien : Form
             LoaiGiaoVien = LoaiGiaoVien,
             ChuyenMon = NullIfEmpty(txtChuyenMon.Text),
             SoNamKinhNghiem = (int)numSoNamKinhNghiem.Value,
+            NgayVaoLam = NgayVaoLamDaChon(),
             GhiChuBangCap = NullIfEmpty(_txtBangCap.Text)
         };
 
@@ -232,6 +262,7 @@ public partial class FormSuaGiaoVien : Form
             DiaChi = NullIfEmpty(txtDiaChi.Text),
             ChuyenMon = NullIfEmpty(txtChuyenMon.Text),
             SoNamKinhNghiem = (int)numSoNamKinhNghiem.Value,
+            NgayVaoLam = NgayVaoLamDaChon(),
             GhiChuBangCap = _txtBangCap.Text.Trim(),
             TrangThai = cboTrangThai.SelectedItem as string
         };
@@ -256,7 +287,7 @@ public partial class FormSuaGiaoVien : Form
     {
         var controls = new Control[]
         {
-            txtHoTen, txtEmail, txtSoDienThoai, txtDiaChi, txtChuyenMon, cboGioiTinh, dtpNgaySinh
+            txtHoTen, txtEmail, txtSoDienThoai, txtDiaChi, txtChuyenMon, cboGioiTinh, dtpNgaySinh, _dtpNgayVaoLam
         };
         UI.KiemTraNhap.BoDanhDau(controls);
 
@@ -265,10 +296,18 @@ public partial class FormSuaGiaoVien : Form
         UI.KiemTraNhap.BatBuoc(txtHoTen, "Họ tên", loi, minLength: 2);
         UI.KiemTraNhap.DoDai(txtHoTen, "Họ tên", 150, loi);
         UI.KiemTraNhap.Email(txtEmail, "Email", loi);
-        UI.KiemTraNhap.SoDienThoai(txtSoDienThoai, "Số điện thoại", loi);
+        UI.KiemTraNhap.SoDienThoai(txtSoDienThoai, "Số điện thoại", loi, ChoPhepSoQuocTe);
         UI.KiemTraNhap.DoDai(txtDiaChi, "Địa chỉ", 500, loi);
         UI.KiemTraNhap.DoDai(txtChuyenMon, "Chuyên môn", 500, loi);
         UI.KiemTraNhap.NgaySinh(dtpNgaySinh, "Ngày sinh", loi);
+
+        // Bỏ tick = chưa xác định ngày vào làm (hợp lệ). Có tick thì không được ở tương lai
+        // — khớp quy tắc ValidateCreate/ValidateUpdate của TeacherService.
+        if (_dtpNgayVaoLam.Checked && _dtpNgayVaoLam.Value.Date > DateTime.Today)
+        {
+            UI.KiemTraNhap.DanhDauLoi(_dtpNgayVaoLam);
+            loi.Add("Ngày vào làm: không được ở tương lai.");
+        }
 
         // Giáo viên / trợ giảng phải từ đủ 18 tuổi trở lên.
         UI.KiemTraNhap.TuoiToiThieu(dtpNgaySinh, "Ngày sinh", 18, loi, LoaiGiaoVien.ToLowerInvariant());
@@ -278,7 +317,7 @@ public partial class FormSuaGiaoVien : Form
         {
             UI.KiemTraNhap.ChonBatBuoc(cboGioiTinh, "Giới tính", loi);
 
-            if (string.IsNullOrWhiteSpace(txtSoDienThoai.Text))
+            if (!ChoPhepSoQuocTe && string.IsNullOrWhiteSpace(txtSoDienThoai.Text))
             {
                 UI.KiemTraNhap.DanhDauLoi(txtSoDienThoai);
                 loi.Add("Số điện thoại: bắt buộc nhập.");
@@ -309,6 +348,16 @@ public partial class FormSuaGiaoVien : Form
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// Ngày vào làm đang chọn — <c>null</c> khi admin bỏ tick "chưa xác định".
+    /// <para>
+    /// Lưu ý: ở chế độ Sửa, gửi <c>null</c> nghĩa là "không đổi" (PATCH), nên bỏ tick
+    /// không xoá được ngày đã lưu — đúng ngữ nghĩa hiện tại của API.
+    /// </para>
+    /// </summary>
+    private DateOnly? NgayVaoLamDaChon()
+        => _dtpNgayVaoLam.Checked ? DateOnly.FromDateTime(_dtpNgayVaoLam.Value.Date) : null;
 
     private static string FormatError<T>(ApiResult<T> result)
         => result.Errors.Count > 0

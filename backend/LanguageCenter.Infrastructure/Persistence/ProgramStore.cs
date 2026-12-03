@@ -28,7 +28,17 @@ public sealed class ProgramStore : IProgramStore
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            source = source.Where(x => x.TenChuongTrinh.Contains(search));
+
+            // Tìm theo MÃ hoặc TÊN: gõ "4" phải ra chương trình có MaChuongTrinh = 4.
+            if (int.TryParse(search, out var maChuongTrinh))
+            {
+                source = source.Where(
+                    x => x.MaChuongTrinh == maChuongTrinh || x.TenChuongTrinh.Contains(search));
+            }
+            else
+            {
+                source = source.Where(x => x.TenChuongTrinh.Contains(search));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(query.TrangThai))
@@ -50,6 +60,10 @@ public sealed class ProgramStore : IProgramStore
                 NhomDoiTuong = x.NhomDoiTuong,
                 DoTuoiTu = x.DoTuoiTu,
                 DoTuoiDen = x.DoTuoiDen,
+                // Danh sách phải trả kèm 2 trường này: lưới WinForms hiển thị chúng và
+                // form Sửa nạp lại từ dòng đang chọn (thiếu = hiện "—" và có thể ghi đè rỗng).
+                MucTieu = x.MucTieu,
+                MoTa = x.MoTa,
                 TrangThai = x.TrangThai,
                 SoCapDo = x.CapDos.Count()
             })

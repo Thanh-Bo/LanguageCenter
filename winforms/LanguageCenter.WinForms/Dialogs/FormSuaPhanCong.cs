@@ -267,6 +267,12 @@ public partial class FormSuaPhanCong : Form
     {
         foreach (var a in _phanCongHienCo)
         {
+            // Bỏ qua bản ghi lịch sử — không chọn sẵn người từ phân công "Đã hủy"/"Đã kết thúc".
+            if (a.TrangThai is "Đã hủy" or "Đã kết thúc")
+            {
+                continue;
+            }
+
             var cbo = a.VaiTroPhanCong switch
             {
                 VaiTroTroGiang => cboTroGiang,
@@ -380,8 +386,13 @@ public partial class FormSuaPhanCong : Form
     {
         var loi = new List<string>();
 
+        // CHỈ coi bản ghi ĐANG HIỆU LỰC / CHỜ PHÂN CÔNG là "đã có phân công".
+        // Bản ghi "Đã hủy" / "Đã kết thúc" là LỊCH SỬ → phân công lại (sau khi đã hủy)
+        // phải TẠO BẢN GHI MỚI, nếu không trạng thái sẽ mãi là "Đã hủy".
         var hienCo = _phanCongHienCo.FirstOrDefault(a =>
-            a.MaLopHoc == lop.MaLopHoc && a.VaiTroPhanCong == vaiTro);
+            a.MaLopHoc == lop.MaLopHoc
+            && a.VaiTroPhanCong == vaiTro
+            && a.TrangThai is not ("Đã hủy" or "Đã kết thúc"));
 
         if (hienCo is null)
         {
@@ -415,12 +426,6 @@ public partial class FormSuaPhanCong : Form
                 StringComparison.OrdinalIgnoreCase))
         {
             return loi; // không đổi gì
-        }
-
-        if (hienCo.TrangThai is "Đã kết thúc" or "Đã hủy")
-        {
-            loi.Add($"{vaiTro}: phân công đã ở trạng thái '{hienCo.TrangThai}' — hãy tạo phân công mới.");
-            return loi;
         }
 
         var sua = await AppSession.Api.PatchAsync<AssignmentListItemDto>(

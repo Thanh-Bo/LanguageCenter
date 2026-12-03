@@ -112,6 +112,7 @@ partial class UcGiaoVien
         dgvTeachers.Columns.Add(new DataGridViewTextBoxColumn { Name = "SoDienThoai", HeaderText = "SĐT", FillWeight = 95 });
         dgvTeachers.Columns.Add(new DataGridViewTextBoxColumn { Name = "ChuyenMon", HeaderText = "Chuyên môn giảng dạy", FillWeight = 160 });
         dgvTeachers.Columns.Add(new DataGridViewTextBoxColumn { Name = "SoNamKinhNghiem", HeaderText = "Số năm KN", FillWeight = 80 });
+        dgvTeachers.Columns.Add(new DataGridViewTextBoxColumn { Name = "NgayVaoLam", HeaderText = "Ngày vào làm", FillWeight = 110 });
         dgvTeachers.Columns.Add(new DataGridViewTextBoxColumn { Name = "TrangThai", HeaderText = "Trạng thái", FillWeight = 90 });
 
         // Footer

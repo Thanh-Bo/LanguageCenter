@@ -300,6 +300,7 @@ public sealed class TeacherListItemDto
     public string? SoDienThoai { get; init; }
     public string? ChuyenMon { get; init; }
     public int? SoNamKinhNghiem { get; init; }
+    public DateOnly? NgayVaoLam { get; init; }
     public string TrangThai { get; init; } = string.Empty;
 }
 
@@ -699,7 +700,13 @@ public sealed class RoomListItemDto
 public sealed class SessionSuggestionDto
 {
     public int MaLopHoc { get; init; }
-    public int MaLichHoc { get; init; }
+
+    /// <summary>
+    /// Lịch định kỳ dùng cho ca này. <c>null</c> khi lớp CHƯA có dòng lịch nào —
+    /// khi đó form cho chọn phòng/ngày/giờ và backend tự tạo lịch định kỳ khi lưu.
+    /// </summary>
+    public int? MaLichHoc { get; init; }
+
     public int? SoBuoi { get; init; }
     public DateOnly NgayHoc { get; init; }
     public TimeOnly GioBatDau { get; init; }

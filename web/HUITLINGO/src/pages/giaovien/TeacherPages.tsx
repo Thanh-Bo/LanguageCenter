@@ -293,6 +293,20 @@ export function GVDiemDanh() {
     void taiPhieu()
   }, [taiPhieu, maCaDangChon])
 
+  // ---- TỰ LÀM MỚI TRẠNG THÁI ----
+  // Trạng thái ca học đổi theo ĐỒNG HỒ THỰC (Chưa diễn ra → Đang diễn ra → Đã hoàn thành),
+  // nên cứ 60 giây tải lại danh sách ca (tải NGẦM — không nháy khung "Đang tải").
+  // Không tải lại phiếu điểm danh để khỏi xoá các thay đổi chưa lưu của người dùng.
+  const taiNgamDsCa = dsCa.taiLaiNgam
+
+  useEffect(() => {
+    const dongHo = setInterval(() => {
+      if (document.visibilityState === 'visible') void taiNgamDsCa()
+    }, 60_000)
+
+    return () => clearInterval(dongHo)
+  }, [taiNgamDsCa])
+
   /** Cuộn tới phiếu điểm danh ngay khi dữ liệu ca về. */
   const khungPhieu = useRef<HTMLElement | null>(null)
 

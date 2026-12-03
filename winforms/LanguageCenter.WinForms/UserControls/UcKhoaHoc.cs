@@ -14,8 +14,8 @@ public partial class UcKhoaHoc : UserControl
     private IReadOnlyList<ProgramListItemDto> _programs = Array.Empty<ProgramListItemDto>();
     private bool _dangNap;
 
-    /// <summary>Nút mở màn nhập NỘI DUNG 20 BUỔI HỌC của khóa đang chọn.</summary>
-    private readonly Button _btnNoiDung = UiHelpers.CreateSecondaryButton("Nội dung 20 buổi", 155, 32);
+    /// <summary>Nút mở màn nhập NỘI DUNG TỪNG BUỔI của khóa đang chọn.</summary>
+    private readonly Button _btnNoiDung = UiHelpers.CreateSecondaryButton("Nội dung buổi học", 155, 32);
 
     private readonly Button _btnSua = UiHelpers.CreateSecondaryButton("Sửa", 90, 32);
     private readonly Button _btnXoa = UiHelpers.CreateDangerButton("Xoá / Ngừng", 120, 32);
@@ -287,8 +287,10 @@ public partial class UcKhoaHoc : UserControl
             if (status != AllOption) levels = levels.Where(l => l.TrangThai == status);
             if (!string.IsNullOrWhiteSpace(kw))
             {
+                // Gõ mã cũng phải ra: trước đây chỉ so tên/ký hiệu nên gõ "14" → 0 dòng.
                 levels = levels.Where(l => l.TenCapDo.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
-                                           l.KyHieuCapDo.Contains(kw, StringComparison.OrdinalIgnoreCase));
+                                           l.KyHieuCapDo.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                                           l.MaCapDo.ToString().Contains(kw, StringComparison.OrdinalIgnoreCase));
             }
 
             var list = levels.OrderBy(l => l.TenCapDo).ToList();
@@ -317,8 +319,10 @@ public partial class UcKhoaHoc : UserControl
             if (status != AllOption) progs = progs.Where(p => p.TrangThai == status);
             if (!string.IsNullOrWhiteSpace(kw))
             {
+                // Gõ mã cũng phải ra: trước đây chỉ so tên/nhóm đối tượng nên gõ "4" → 0 dòng.
                 progs = progs.Where(p => p.TenChuongTrinh.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
-                                         (p.NhomDoiTuong != null && p.NhomDoiTuong.Contains(kw, StringComparison.OrdinalIgnoreCase)));
+                                         (p.NhomDoiTuong != null && p.NhomDoiTuong.Contains(kw, StringComparison.OrdinalIgnoreCase)) ||
+                                         p.MaChuongTrinh.ToString().Contains(kw, StringComparison.OrdinalIgnoreCase));
             }
 
             var list = progs.OrderBy(p => p.TenChuongTrinh).ToList();
@@ -351,7 +355,7 @@ public partial class UcKhoaHoc : UserControl
     }
 
     /// <summary>
-    /// Mở màn nhập NỘI DUNG 20 BUỔI HỌC — mặc định chọn khóa đang chọn trong bảng.
+    /// Mở màn nhập NỘI DUNG TỪNG BUỔI — mặc định chọn khóa đang chọn trong bảng.
     /// Khi sinh ca học, "Nội dung" của từng buổi sẽ lấy theo đúng số buổi ở đây.
     /// </summary>
     private void BtnNoiDung_Click(object? sender, EventArgs e)

@@ -149,3 +149,18 @@ public sealed class ScheduleDetailDto
 
     public int SoCaHoc { get; init; }
 }
+
+/// <summary>
+/// Một lịch KHÁC đang chiếm phòng — dùng để báo lỗi CỤ THỂ
+/// (lớp nào, thứ nào, giờ nào, áp dụng từ ngày nào) thay vì thông báo chung chung.
+/// </summary>
+public sealed record RoomScheduleConflict(
+    int MaLichHoc,
+    string MaLop,
+    string TenLop,
+    string TenPhong,
+    byte ThuTrongTuan,
+    TimeOnly GioBatDau,
+    TimeOnly GioKetThuc,
+    DateOnly NgayApDungTu,
+    DateOnly? NgayApDungDen);

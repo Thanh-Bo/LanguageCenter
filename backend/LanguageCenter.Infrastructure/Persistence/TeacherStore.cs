@@ -140,6 +140,7 @@ public sealed class TeacherStore : ITeacherStore
                 SoDienThoai = giaoVien.SoDienThoai,
                 ChuyenMon = giaoVien.ChuyenMon,
                 SoNamKinhNghiem = giaoVien.SoNamKinhNghiem,
+                NgayVaoLam = giaoVien.NgayVaoLam,
                 TrangThai = giaoVien.TrangThai
             })
             .ToListAsync(cancellationToken);

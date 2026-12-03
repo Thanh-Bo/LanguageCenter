@@ -16,28 +16,24 @@ public interface ISessionStore
 
     Task<int> CountAttendanceAsync(int maCaHoc, CancellationToken cancellationToken);
 
-    /// <summary>Xung đột PHÒNG: cùng phòng + cùng ngày + giờ chồng lấn (bỏ qua ca đã hủy).</summary>
-    Task<bool> HasRoomConflictAsync(
-        int maPhongHoc,
-        DateOnly ngayHoc,
-        TimeOnly gioBatDau,
-        TimeOnly gioKetThuc,
-        int? exceptId,
-        CancellationToken cancellationToken);
-
-    /// <summary>Xung đột GIÁO VIÊN/TRỢ GIẢNG: cùng người + cùng ngày + giờ chồng lấn.</summary>
-    Task<bool> HasTeacherConflictAsync(
-        string maGiaoVien,
-        DateOnly ngayHoc,
-        TimeOnly gioBatDau,
-        TimeOnly gioKetThuc,
-        int? exceptId,
-        CancellationToken cancellationToken);
-
     /// <summary>Đã có ca học cùng lớp + cùng ngày chưa (chống trùng vô lý).</summary>
     Task<bool> HasSameClassSameDayAsync(
         int maLopHoc,
         DateOnly ngayHoc,
+        int? exceptId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Danh sách ca học KHÁC trùng ngày + giờ chồng lấn (bỏ ca đã hủy) — dùng để báo lỗi
+    /// cụ thể: trùng phòng nào / lớp nào / mấy giờ. Lọc theo phòng, giáo viên, trợ giảng.
+    /// </summary>
+    Task<IReadOnlyList<SessionConflictInfo>> FindConflictsAsync(
+        int maPhongHoc,
+        DateOnly ngayHoc,
+        TimeOnly gioBatDau,
+        TimeOnly gioKetThuc,
+        string? maGiaoVien,
+        string? maTroGiang,
         int? exceptId,
         CancellationToken cancellationToken);
 
@@ -68,10 +64,14 @@ public interface ISessionStore
     /// Gợi ý toàn bộ thông tin cho ca học kế tiếp của lớp theo một lịch định kỳ:
     /// buổi thứ mấy, ngày, giờ, phòng, giáo viên, trợ giảng, nội dung, loại buổi.
     /// <c>null</c> nếu lịch / lớp không tồn tại.
+    /// <para>
+    /// <paramref name="maLichHoc"/> để trống → tự chọn lịch theo parity
+    /// (buổi lẻ → tuyến Thứ buổi 1; buổi chẵn → Thứ buổi 2).
+    /// </para>
     /// </summary>
     Task<SessionSuggestionDto?> GetSuggestionAsync(
         int maLopHoc,
-        int maLichHoc,
+        int? maLichHoc,
         CancellationToken cancellationToken);
 
     /// <summary>

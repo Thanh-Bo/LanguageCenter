@@ -17,6 +17,9 @@ public partial class UcLichHoc : UserControl
     private ReportOverviewDto? _overview;
     private bool _dangNap;
 
+    /// <summary>Đồng hồ tự làm mới (60 giây) để trạng thái ca học bám theo giờ thực.</summary>
+    private readonly System.Windows.Forms.Timer _dongHoLamMoi = new();
+
     private Button _btnDiemDanh = null!;
     private Button _btnTrangThai = null!;
     private Button _btnSinhCa = null!;
@@ -113,7 +116,31 @@ public partial class UcLichHoc : UserControl
         btnAdd.Visible = true;
 
         SwitchTab(0);
-        Load += async (_, _) => await ReloadAsync();
+
+        // TỰ LÀM MỚI 60 GIÂY: trạng thái ca học đổi theo ĐỒNG HỒ THỰC
+        // (Chưa diễn ra → Đang diễn ra → Đã hoàn thành) nên bảng phải tự cập nhật.
+        _dongHoLamMoi.Interval = 60_000;
+        _dongHoLamMoi.Tick += async (_, _) =>
+        {
+            if (IsDisposed || !Visible || FindForm() is null || !FindForm()!.Visible)
+            {
+                return;
+            }
+
+            await ReloadAsync(imLang: true);
+        };
+
+        Load += async (_, _) =>
+        {
+            await ReloadAsync();
+            _dongHoLamMoi.Start();
+        };
+
+        Disposed += (_, _) =>
+        {
+            _dongHoLamMoi.Stop();
+            _dongHoLamMoi.Dispose();
+        };
     }
 
     /// <summary>
@@ -149,6 +176,7 @@ public partial class UcLichHoc : UserControl
         UiHelpers.DamBaoCot(dgvShifts,
             ("MaCaHoc", "Mã ca", 60),
             ("NgayHoc", "Ngày học", 85),
+            ("ThuHoc", "Thứ", 60),
             ("TenLop", "Lớp học", 150),
             ("TenPhong", "Phòng học", 85),
             ("GiaoVien", "Giáo viên giảng dạy", 130),
@@ -217,11 +245,20 @@ public partial class UcLichHoc : UserControl
         pnlToolbar.Controls.Add(flpHanhDong);
     }
 
-    /// <summary>Tải song song phòng học, lịch học tuần, ca học và số liệu tổng quan từ API.</summary>
-    private async Task ReloadAsync()
+    /// <summary>
+    /// Tải song song phòng học, lịch học tuần, ca học và số liệu tổng quan từ API.
+    /// <para>
+    /// <paramref name="imLang"/> = <c>true</c> khi TỰ LÀM MỚI định kỳ: không đổi dòng tóm tắt,
+    /// không bật con trỏ chờ → bảng không bị nháy môi 60 giây.
+    /// </para>
+    /// </summary>
+    private async Task ReloadAsync(bool imLang = false)
     {
-        lblSummary.Text = "Đang tải dữ liệu lịch học...";
-        UseWaitCursor = true;
+        if (!imLang)
+        {
+            lblSummary.Text = "Đang tải dữ liệu lịch học...";
+            UseWaitCursor = true;
+        }
 
         var roomsTask = AppSession.Api.GetAsync<PagedResult<RoomListItemDto>>(
             QueryStringBuilder.Build("admin/rooms", ("page", "1"), ("pageSize", "500")));
@@ -237,7 +274,10 @@ public partial class UcLichHoc : UserControl
 
         await Task.WhenAll(roomsTask, schedulesTask, sessionsTask, classesTask, teachersTask, overviewTask);
 
-        UseWaitCursor = false;
+        if (!imLang)
+        {
+            UseWaitCursor = false;
+        }
 
         _rooms = roomsTask.Result.Data?.Items ?? Array.Empty<RoomListItemDto>();
         _schedules = schedulesTask.Result.Data?.Items ?? Array.Empty<ScheduleListItemDto>();
@@ -480,6 +520,7 @@ public partial class UcLichHoc : UserControl
                 var rowIdx = dgvShifts.Rows.Add(
                     s.MaCaHoc,
                     UiHelpers.FormatDate(s.NgayHoc),
+                    ThuText(ThuTrongTuan(s.NgayHoc)),
                     s.TenLop,
                     s.TenPhong,
                     s.TenGiaoVienThucTe ?? "—",
@@ -493,6 +534,13 @@ public partial class UcLichHoc : UserControl
 
                 var row = dgvShifts.Rows[rowIdx];
                 row.Cells["TrangThai"].Style.ForeColor = UiHelpers.StatusColor(s.TrangThai);
+
+                // Cuối tuần (Thứ 7 / Chủ nhật) tô nhẹ để dễ nhận ra buổi dạy ngoài giờ hành chính.
+                if (ThuTrongTuan(s.NgayHoc) >= 6)
+                {
+                    row.Cells["ThuHoc"].Style.ForeColor = Theme.Warning;
+                    row.Cells["ThuHoc"].Style.Font = new Font(dgvShifts.Font, FontStyle.Bold);
+                }
 
                 // Tô màu + in đậm để phân biệt buổi KIỂM TRA / THI so với buổi học thường
                 if (s.LoaiBuoi == "Buổi thi")
@@ -513,6 +561,10 @@ public partial class UcLichHoc : UserControl
             lblSummary.Text = $"Hiển thị {list.Count}/{_sessions.Count} ca học thực tế";
         }
     }
+
+    /// <summary>1 = Thứ 2 … 7 = Chủ nhật (giống quy ước <c>ThuTrongTuan</c> của DB).</summary>
+    private static int ThuTrongTuan(DateOnly ngay)
+        => ngay.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)ngay.DayOfWeek;
 
     private static string ThuText(int thuTrongTuan) => thuTrongTuan switch
     {
@@ -916,7 +968,11 @@ public partial class UcLichHoc : UserControl
         }
     }
 
-    /// <summary>Xóa lịch học tuần (cả 2 thứ) — backend chặn nếu lớp đã sinh buổi học.</summary>
+    /// <summary>
+    /// Xóa lịch học tuần (cả 2 thứ). Backend chặn nếu lớp đã sinh ca học thực tế
+    /// (CaHoc tham chiếu LichHoc bằng khóa ngoại) → khi đó mời người dùng chuyển
+    /// sang "Ngừng áp dụng" thay vì xóa cứng.
+    /// </summary>
     private async void BtnXoaLich_Click(object? sender, EventArgs e)
     {
         if (dgvSchedules.CurrentRow?.Tag is not LichTuanItem nhom)
@@ -941,21 +997,41 @@ public partial class UcLichHoc : UserControl
 
         UseWaitCursor = true;
 
+        ApiResult<ScheduleListItemDto>? loi = null;
+
         foreach (var dong in nhom.Dongs)
         {
             var result = await AppSession.Api.DeleteAsync<ScheduleListItemDto>($"admin/schedules/{dong.MaLichHoc}");
 
             if (!result.Success)
             {
-                UseWaitCursor = false;
-                MessageBox.Show(FindForm(), result.ThongDiepDayDu(),
-                    "Xóa lịch thất bại", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                await ReloadAsync();
-                return;
+                loi = result;
+                break;
             }
         }
 
         UseWaitCursor = false;
+
+        if (loi is null)
+        {
+            await ReloadAsync();
+            return;
+        }
+
+        // Đã có ca học thực tế tham chiếu → không xóa cứng được. Đề nghị "Ngừng áp dụng".
+        var chuyenTrangThai = MessageBox.Show(FindForm(),
+            loi.ThongDiepDayDu() + Environment.NewLine + Environment.NewLine
+            + "Bạn có muốn chuyển lịch này sang 'Ngừng áp dụng' không?" + Environment.NewLine
+            + "(Lịch sẽ không còn dùng để sinh ca / gợi ý ca học, các ca học cũ vẫn giữ nguyên.)",
+            "Không xóa cứng được", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button1);
+
+        if (chuyenTrangThai == DialogResult.Yes)
+        {
+            await DoiTrangThaiLichAsync(nhom, "Ngừng áp dụng");
+            return;
+        }
+
         await ReloadAsync();
     }
 

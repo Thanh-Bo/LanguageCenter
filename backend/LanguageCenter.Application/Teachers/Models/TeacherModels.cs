@@ -34,6 +34,14 @@ public sealed class CreateTeacherRequest
     [StringLength(255, ErrorMessage = "Email tối đa 255 ký tự.")]
     public string Email { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Không bắt buộc. Định dạng phụ thuộc <see cref="LoaiGiaoVien"/>:
+    /// <list type="bullet">
+    ///   <item>"Giáo viên nước ngoài" → số quốc tế: cho dấu <c>+</c> ở đầu, 8–15 chữ số (E.164).</item>
+    ///   <item>Các loại còn lại → số Việt Nam: chỉ chữ số, bắt đầu bằng 0, đúng 10 chữ số.</item>
+    /// </list>
+    /// Trước khi lưu, service chuẩn hoá: bỏ khoảng trắng / dấu phân cách và giữ <c>+</c> ở đầu.
+    /// </summary>
     [StringLength(20, ErrorMessage = "Số điện thoại tối đa 20 ký tự.")]
     public string? SoDienThoai { get; set; }
 
@@ -230,6 +238,9 @@ public sealed class TeacherListItemDto
     public string? ChuyenMon { get; init; }
 
     public int? SoNamKinhNghiem { get; init; }
+
+    /// <summary>Ngày vào làm tại trung tâm (khác <see cref="SoNamKinhNghiem"/>).</summary>
+    public DateOnly? NgayVaoLam { get; init; }
 
     public string TrangThai { get; init; } = string.Empty;
 }

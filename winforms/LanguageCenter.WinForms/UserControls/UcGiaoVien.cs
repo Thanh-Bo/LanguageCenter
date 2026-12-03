@@ -104,6 +104,7 @@ public partial class UcGiaoVien : UserControl
             ("SoDienThoai", "SĐT", 95),
             ("ChuyenMon", "Chuyên môn giảng dạy", 160),
             ("SoNamKinhNghiem", "Số năm KN", 80),
+            ("NgayVaoLam", "Ngày vào làm", 110),
             ("TrangThai", "Trạng thái", 90));
 
         dgvTeachers.Rows.Clear();
@@ -151,6 +152,7 @@ public partial class UcGiaoVien : UserControl
                 string.IsNullOrWhiteSpace(item.SoDienThoai) ? "—" : item.SoDienThoai,
                 string.IsNullOrWhiteSpace(item.ChuyenMon) ? "—" : item.ChuyenMon,
                 item.SoNamKinhNghiem?.ToString() ?? "—",
+                item.NgayVaoLam is { } ngayVaoLam ? UI.UiHelpers.FormatDate(ngayVaoLam) : "—",
                 item.TrangThai);
 
             dgvTeachers.Rows[rowIndex].Cells["TrangThai"].Style.ForeColor = UI.UiHelpers.StatusColor(item.TrangThai);

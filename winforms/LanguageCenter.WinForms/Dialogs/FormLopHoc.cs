@@ -33,6 +33,9 @@ public sealed class FormLopHoc : Form
     private readonly ComboBox _cboThu1 = UiHelpers.CreateComboBox(160);
     private readonly ComboBox _cboThu2 = UiHelpers.CreateComboBox(160);
     private readonly Label _lblThongBao = new();
+
+    /// <summary>Nhãn "Ngày kết thúc (tự động — X tuần)" — cần giữ tham chiếu để cập nhật động.</summary>
+    private Label? _lblNgayKetThuc;
     private readonly Button _btnLuu = UiHelpers.CreatePrimaryButton("Lưu lớp học", 150, 36);
     private readonly Button _btnHuy = UiHelpers.CreateSecondaryButton("Hủy bỏ", 110, 36);
 
@@ -135,6 +138,9 @@ public sealed class FormLopHoc : Form
         DatTruong("Khóa học *", _cboKhoaHoc, 224);
         DatTruong("Nhân viên học vụ phụ trách *", _cboHocVu, 280);
 
+        // Đổi khóa học (Số buổi khác nhau) → tính lại ngày kết thúc dự kiến.
+        _cboKhoaHoc.SelectedIndexChanged += (_, _) => CapNhatNgayKetThucDuKien();
+
         // Chọn chương trình → combo khóa học chỉ hiện khóa thuộc chương trình đó.
         _cboChuongTrinh.SelectedIndexChanged += (_, _) =>
         {
@@ -161,10 +167,11 @@ public sealed class FormLopHoc : Form
         _dtpKetThuc.Width = 320;
 
         DatTruong("Ngày bắt đầu", _dtpBatDau, 336);
-        DatTruong("Ngày kết thúc (tự động — 10 tuần)", _dtpKetThuc, 392);
+        _lblNgayKetThuc = DatTruong("Ngày kết thúc (tự động)", _dtpKetThuc, 392);
 
-        // NGÀY KẾT THÚC KHÔNG CHO SỬA: suy ra từ Ngày bắt đầu (10 tuần = 20 buổi),
-        // sau đó sẽ được backend chốt CHÍNH XÁC khi bấm "Sinh 20 buổi" (có dời ngày lễ).
+        // NGÀY KẾT THÚC KHÔNG CHO SỬA: suy ra từ Ngày bắt đầu + Số buổi của khóa
+        // (20 buổi → 10 tuần, 24 buổi → 12 tuần, lẻ buổi tính đúng buổi cuối),
+        // sau đó backend chốt CHÍNH XÁC khi "Sinh buổi học" (có dời ngày lễ).
         _dtpKetThuc.Enabled = false;
         _dtpKetThuc.BackColor = Color.FromArgb(241, 245, 249);
         _dtpBatDau.ValueChanged += (_, _) => CapNhatNgayKetThucDuKien();
@@ -270,7 +277,7 @@ public sealed class FormLopHoc : Form
         CancelButton = _btnHuy;
     }
 
-    private void DatTruong(string nhan, Control control, int y)
+    private Label DatTruong(string nhan, Control control, int y)
     {
         var lbl = new Label
         {
@@ -285,6 +292,8 @@ public sealed class FormLopHoc : Form
 
         Controls.Add(lbl);
         Controls.Add(control);
+
+        return lbl;
     }
 
     private async Task NapKhoaHocAsync()
@@ -360,7 +369,7 @@ public sealed class FormLopHoc : Form
                      .Where(c => chuongTrinh is null || c.TenChuongTrinh == chuongTrinh)
                      .OrderBy(c => c.TenKhoaHoc))
         {
-            _cboKhoaHoc.Items.Add(new KhoaHocItem(k.MaKhoaHoc, k.TenKhoaHoc));
+            _cboKhoaHoc.Items.Add(new KhoaHocItem(k.MaKhoaHoc, k.TenKhoaHoc, k.SoBuoi));
         }
 
         _cboKhoaHoc.Enabled = _existing is null && _cboKhoaHoc.Items.Count > 0;
@@ -408,10 +417,14 @@ public sealed class FormLopHoc : Form
     }
 
     /// <summary>
-    /// Ngày kết thúc = ngày của BUỔI 20 trong khung 10 tuần × 2 buổi:
-    /// ngày đầu tiên ≥ Ngày bắt đầu rơi vào Thứ buổi 1, rồi + 63 ngày + chênh lệch 2 thứ.
+    /// Ngày kết thúc dự kiến = ngày của BUỔI CUỐI CÙNG của khóa, theo lịch 2 buổi/tuần.
     /// <para>
-    /// Lớp đã sinh buổi (SoCaHoc &gt; 0) thì GIỬ NGUYÊN ngày thật của buổi cuối
+    /// Số buổi lấy từ KHÓA HỌC đang chọn: 20 buổi → 10 tuần, 24 buổi → 12 tuần,
+    /// 21 buổi (lẻ) → 11 tuần và buổi cuối rơi vào "Thứ buổi 1".
+    /// Không còn cứng 20 buổi / 10 tuần.
+    /// </para>
+    /// <para>
+    /// Lớp đã sinh buổi (SoCaHoc &gt; 0) thì GIỮ NGUYÊN ngày thật của buổi cuối
     /// (có thể lệch nếu bị dời vì ngày lễ) — không ghi đè bằng ước tính.
     /// </para>
     /// </summary>
@@ -435,13 +448,35 @@ public sealed class FormLopHoc : Form
             (thu1, thu2) = (thu2, thu1);
         }
 
+        var khoaHoc = _cboKhoaHoc.SelectedItem as KhoaHocItem;
+
+        if (khoaHoc is null)
+        {
+            // Chưa chọn khóa (hoặc danh sách chưa nạp) → giữ nguyên ngày hiện có.
+            return;
+        }
+
+        var soBuoi = khoaHoc.SoBuoi > 0 ? khoaHoc.SoBuoi : 20;
+
         var batDau = DateOnly.FromDateTime(_dtpBatDau.Value);
         var dow = batDau.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)batDau.DayOfWeek;
 
-        var ngayDau = batDau.AddDays(((thu1 - dow) + 7) % 7);
-        var ngayCuoi = ngayDau.AddDays(63 + (thu2 - thu1));
+        // Ngày của BUỔI 1: lần đầu rơi vào "Thứ buổi 1" kể từ Ngày bắt đầu.
+        var ngayBuoi1 = batDau.AddDays(((thu1 - dow) + 7) % 7);
 
-        _dtpKetThuc.Value = ngayCuoi.ToDateTime(TimeOnly.MinValue);
+        // Buổi cuối: chỉ số 0-based = soBuoi - 1 → tuần = chỉ số/2;
+        // chỉ số LẺ rơi vào "Thứ buổi 2", chẵn rơi vào "Thứ buổi 1".
+        var chiSo = soBuoi - 1;
+        var ngayBuoiCuoi = ngayBuoi1.AddDays((chiSo / 2) * 7 + (chiSo % 2 == 1 ? thu2 - thu1 : 0));
+
+        var soTuan = chiSo / 2 + 1;
+
+        _dtpKetThuc.Value = ngayBuoiCuoi.ToDateTime(TimeOnly.MinValue);
+
+        if (_lblNgayKetThuc is not null)
+        {
+            _lblNgayKetThuc.Text = $"Ngày kết thúc (tự động — {soTuan} tuần)";
+        }
     }
 
     private void NapDuLieu(IReadOnlyList<string>? nhanVienHocVu)
@@ -636,7 +671,7 @@ public sealed class FormLopHoc : Form
         Close();
     }
 
-    private sealed record KhoaHocItem(int MaKhoaHoc, string MoTa)
+    private sealed record KhoaHocItem(int MaKhoaHoc, string MoTa, int SoBuoi)
     {
         public override string ToString() => MoTa;
     }

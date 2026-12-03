@@ -32,9 +32,21 @@ public sealed class LevelStore : ILevelStore
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.Trim();
-            source = source.Where(
-                x => x.TenCapDo.Contains(search)
-                     || (x.KyHieuCapDo != null && x.KyHieuCapDo.Contains(search)));
+
+            // Tìm theo MÃ, TÊN hoặc KÝ HIỆU: gõ "14" phải ra cấp độ có MaCapDo = 14.
+            if (int.TryParse(search, out var maCapDo))
+            {
+                source = source.Where(
+                    x => x.MaCapDo == maCapDo
+                         || x.TenCapDo.Contains(search)
+                         || (x.KyHieuCapDo != null && x.KyHieuCapDo.Contains(search)));
+            }
+            else
+            {
+                source = source.Where(
+                    x => x.TenCapDo.Contains(search)
+                         || (x.KyHieuCapDo != null && x.KyHieuCapDo.Contains(search)));
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(query.TrangThai))
@@ -59,6 +71,10 @@ public sealed class LevelStore : ILevelStore
                 TenCapDo = x.TenCapDo,
                 ThuTu = x.ThuTu,
                 ThoiLuongDuKienTuan = x.ThoiLuongDuKienTuan,
+                // Danh sách phải trả kèm 2 trường này: lưới WinForms hiển thị chúng và
+                // form Sửa nạp lại từ dòng đang chọn (thiếu = hiện "—" và có thể ghi đè rỗng).
+                DieuKienDauVao = x.DieuKienDauVao,
+                KetQuaDauRa = x.KetQuaDauRa,
                 TrangThai = x.TrangThai,
                 SoKhoaHoc = x.KhoaHocs.Count()
             })

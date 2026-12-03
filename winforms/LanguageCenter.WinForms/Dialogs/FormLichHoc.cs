@@ -53,7 +53,7 @@ public sealed class FormLichHoc : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(600, 590);
+        ClientSize = new Size(600, 570);
         BackColor = Color.White;
         Font = Theme.FontRegular;
 
@@ -88,7 +88,9 @@ public sealed class FormLichHoc : Form
 
         _thuDaLich.Clear();
 
-        foreach (var lich in result.Data.Items)
+        // CHỈ đếm lịch còn HIỆU LỰC: lịch đã "Ngừng áp dụng" không được coi là đã xếp,
+        // nếu không lớp sẽ bị ẩn khỏi combo và không thể xếp lại thứ đó.
+        foreach (var lich in result.Data.Items.Where(x => x.TrangThai == "Hoạt động"))
         {
             if (!_thuDaLich.TryGetValue(lich.MaLopHoc, out var ds))
             {
@@ -242,24 +244,26 @@ public sealed class FormLichHoc : Form
         Controls.Add(_dtpDenNgay);
 
         // Ghi chú: giờ & khoảng ngày lấy theo lớp → chỉ xem.
-        _lblGoiY.AutoSize = false;
-        _lblGoiY.Size = new Size(552, 20);
+        // AutoSize = TRUE để cơ chế "tự nới chỗ thông báo" KHÔNG coi đây là nhãn lỗi
+        // (nếu không nó sẽ đẩy nhãn lỗi + nút xuống và làm nút bị che).
+        _lblGoiY.AutoSize = true;
         _lblGoiY.Location = new Point(24, 424);
         _lblGoiY.Font = Theme.FontSub;
         _lblGoiY.ForeColor = Color.FromArgb(100, 116, 139);
         Controls.Add(_lblGoiY);
 
+        // Thông báo lỗi có thể DÀI (nêu rõ lớp/thứ/giờ bị trùng) → cho 3 dòng.
         _lblThongBao.AutoSize = false;
-        _lblThongBao.Size = new Size(552, 34);
-        _lblThongBao.Location = new Point(24, 448);
+        _lblThongBao.Size = new Size(552, 58);
+        _lblThongBao.Location = new Point(24, 444);
         _lblThongBao.ForeColor = Theme.Danger;
         _lblThongBao.Font = Theme.FontSub;
         Controls.Add(_lblThongBao);
 
-        _btnLuu.Location = new Point(304, 490);
+        _btnLuu.Location = new Point(304, 512);
         _btnLuu.Click += async (_, _) => await LuuAsync();
 
-        _btnHuy.Location = new Point(462, 490);
+        _btnHuy.Location = new Point(462, 512);
         _btnHuy.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
 
         Controls.Add(_btnLuu);

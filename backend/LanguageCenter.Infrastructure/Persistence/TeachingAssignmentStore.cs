@@ -157,8 +157,20 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// So sánh trong bộ nhớ: số dòng <c>LichHoc</c> của một lớp rất nhỏ (1–3 dòng),
-    /// đổi lại truy vấn rõ ràng và không phụ thuộc khả năng dịch LINQ phức tạp của EF.
+    /// <para>
+    /// <b>Nguồn lịch tuần của một lớp</b> (theo thứ tự ưu tiên):
+    /// <list type="number">
+    ///   <item>Các dòng <c>LichHoc</c> đang áp dụng — chính xác nhất (có khoảng ngày hiệu lực).</item>
+    ///   <item><b>Dự phòng:</b> <c>LopHoc.ThuBuoi1/ThuBuoi2</c> + <c>GioBatDau/GioKetThuc</c>
+    ///         cho thứ nào CHƯA có dòng <c>LichHoc</c>.</item>
+    /// </list>
+    /// Nhờ vậy phân công vẫn bị chặn trùng ngay lúc lưu, không phải đợi tới khi tạo ca học.
+    /// Trước đây lớp chưa khai <c>LichHoc</c> → hàm trả về rỗng ⇒ <b>lọt trùng hoàn toàn</b>.
+    /// </para>
+    /// <para>
+    /// So sánh trong bộ nhớ: số dòng lịch của một lớp rất nhỏ (1–3 dòng), đổi lại truy vấn
+    /// rõ ràng và không phụ thuộc khả năng dịch LINQ phức tạp của EF.
+    /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<TeachingScheduleConflict>> FindScheduleConflictsAsync(
         int maLopHoc,
@@ -171,25 +183,7 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
         var code = maGiaoVien.Trim();
         var end = ngayKetThuc ?? MaxDate;
 
-        var lichCuaLop = await _dbContext.LichHocs
-            .AsNoTracking()
-            .Where(l => l.MaLopHoc == maLopHoc && l.TrangThai != ScheduleStatuses.NgungApDung)
-            .Select(l => new
-            {
-                l.ThuTrongTuan,
-                l.GioBatDau,
-                l.GioKetThuc,
-                l.NgayApDungTu,
-                l.NgayApDungDen
-            })
-            .ToListAsync(cancellationToken);
-
-        if (lichCuaLop.Count == 0)
-        {
-            return Array.Empty<TeachingScheduleConflict>();
-        }
-
-        // Các lớp khác mà người này đang được phân công trong khoảng ngày chồng lấn.
+        // (1) Các lớp KHÁC mà người này đang được phân công trong khoảng ngày chồng lấn.
         var lopKhac = await _dbContext.PhanCongGiangDays
             .AsNoTracking()
             .Where(x => x.MaGiaoVien == code
@@ -207,11 +201,29 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
             return Array.Empty<TeachingScheduleConflict>();
         }
 
-        var maCacLopKhac = lopKhac.Select(x => x.MaLopHoc).ToList();
+        var cacMaLop = lopKhac.Select(x => x.MaLopHoc).Append(maLopHoc).Distinct().ToList();
 
-        var lichLopKhac = await _dbContext.LichHocs
+        // (2) Thông tin lớp — ThuBuoi1/2 + giờ học là NGUỒN DỰ PHÒNG khi lớp chưa có LichHoc.
+        var thongTinLop = await _dbContext.LopHocs
             .AsNoTracking()
-            .Where(l => maCacLopKhac.Contains(l.MaLopHoc) && l.TrangThai != ScheduleStatuses.NgungApDung)
+            .Where(l => cacMaLop.Contains(l.MaLopHoc))
+            .Select(l => new
+            {
+                l.MaLopHoc,
+                l.NgayBatDau,
+                l.GioBatDau,
+                l.GioKetThuc,
+                l.ThuBuoi1,
+                l.ThuBuoi2
+            })
+            .ToListAsync(cancellationToken);
+
+        // (3) Lịch tuần thật của TẤT CẢ các lớp liên quan (1 query).
+        //     Đọc anonymous type rồi mới map sang record — tránh việc EF phải dịch
+        //     constructor projection (dễ vỡ khi đổi provider/phiên bản).
+        var lichTho = await _dbContext.LichHocs
+            .AsNoTracking()
+            .Where(l => cacMaLop.Contains(l.MaLopHoc) && l.TrangThai != ScheduleStatuses.NgungApDung)
             .Select(l => new
             {
                 l.MaLopHoc,
@@ -223,45 +235,71 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
             })
             .ToListAsync(cancellationToken);
 
-        var tenLop = lopKhac
-            .GroupBy(x => x.MaLopHoc)
-            .ToDictionary(g => g.Key, g => (g.First().MaLop, g.First().TenLop));
+        var lichRows = lichTho
+            .Select(x => new LichTuanRow(
+                x.MaLopHoc,
+                x.ThuTrongTuan,
+                x.GioBatDau,
+                x.GioKetThuc,
+                x.NgayApDungTu,
+                x.NgayApDungDen))
+            .ToList();
+
+        // (4) Lịch tuần HIỆU LỰC của từng lớp = LichHoc ∪ (ThuBuoi1/2 còn thiếu).
+        var lichTheoLop = thongTinLop.ToDictionary(
+            l => l.MaLopHoc,
+            l => TaoLichTuanHieuLuc(
+                l.MaLopHoc,
+                l.NgayBatDau,
+                l.GioBatDau,
+                l.GioKetThuc,
+                l.ThuBuoi1,
+                l.ThuBuoi2,
+                lichRows));
+
+        if (!lichTheoLop.TryGetValue(maLopHoc, out var lichCuaLop) || lichCuaLop.Count == 0)
+        {
+            return Array.Empty<TeachingScheduleConflict>();
+        }
 
         var conflicts = new List<TeachingScheduleConflict>();
 
-        foreach (var a in lichCuaLop)
+        foreach (var khac in lopKhac)
         {
-            var aDen = a.NgayApDungDen ?? MaxDate;
-
-            foreach (var b in lichLopKhac)
+            if (!lichTheoLop.TryGetValue(khac.MaLopHoc, out var lichLopKhac))
             {
-                if (a.ThuTrongTuan != b.ThuTrongTuan)
+                continue;
+            }
+
+            foreach (var a in lichCuaLop)
+            {
+                foreach (var b in lichLopKhac)
                 {
-                    continue;
+                    // Khác thứ → không thể trùng.
+                    if (a.ThuTrongTuan != b.ThuTrongTuan)
+                    {
+                        continue;
+                    }
+
+                    // Khoảng ngày áp dụng phải chồng lấn.
+                    if (a.TuNgay > b.DenNgay || b.TuNgay > a.DenNgay)
+                    {
+                        continue;
+                    }
+
+                    // Giờ phải chồng lấn (biên bằng nhau không tính là trùng).
+                    if (a.GioBatDau >= b.GioKetThuc || b.GioBatDau >= a.GioKetThuc)
+                    {
+                        continue;
+                    }
+
+                    conflicts.Add(new TeachingScheduleConflict(
+                        khac.MaLop,
+                        khac.TenLop,
+                        a.ThuTrongTuan,
+                        b.GioBatDau,
+                        b.GioKetThuc));
                 }
-
-                var bDen = b.NgayApDungDen ?? MaxDate;
-
-                // Khoảng ngày áp dụng phải chồng lấn.
-                if (a.NgayApDungTu > bDen || b.NgayApDungTu > aDen)
-                {
-                    continue;
-                }
-
-                // Giờ phải chồng lấn (biên bằng nhau không tính là trùng).
-                if (a.GioBatDau >= b.GioKetThuc || b.GioBatDau >= a.GioKetThuc)
-                {
-                    continue;
-                }
-
-                var info = tenLop[b.MaLopHoc];
-
-                conflicts.Add(new TeachingScheduleConflict(
-                    info.MaLop,
-                    info.TenLop,
-                    a.ThuTrongTuan,
-                    b.GioBatDau,
-                    b.GioKetThuc));
             }
         }
 
@@ -269,6 +307,70 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
             .GroupBy(c => (c.MaLop, c.ThuTrongTuan, c.GioBatDau, c.GioKetThuc))
             .Select(g => g.First())
             .ToList();
+    }
+
+    /// <summary>Một dòng <c>LichHoc</c> đọc từ DB (dùng cho hàm dựng lịch tuần hiệu lực).</summary>
+    private sealed record LichTuanRow(
+        int MaLopHoc,
+        byte ThuTrongTuan,
+        TimeOnly GioBatDau,
+        TimeOnly GioKetThuc,
+        DateOnly NgayApDungTu,
+        DateOnly? NgayApDungDen);
+
+    /// <summary>Một khung lịch tuần HIỆU LỰC: thứ + giờ + khoảng ngày áp dụng.</summary>
+    private sealed record KhungLichTuan(
+        byte ThuTrongTuan,
+        TimeOnly GioBatDau,
+        TimeOnly GioKetThuc,
+        DateOnly TuNgay,
+        DateOnly DenNgay);
+
+    /// <summary>Giờ mặc định khi lớp chưa khai giờ học (khớp quy ước 2 giờ/buổi).</summary>
+    private static readonly TimeOnly GioMacDinhBatDau = new(18, 0);
+
+    /// <summary>
+    /// Dựng lịch tuần HIỆU LỰC của một lớp:
+    /// lấy các dòng <c>LichHoc</c> đang áp dụng; thứ nào <b>chưa có lịch</b> thì lấy
+    /// <c>ThuBuoi1/ThuBuoi2</c> + giờ của lớp (thiếu giờ → 18:00–20:00),
+    /// khoảng ngày = từ <c>LopHoc.NgayBatDau</c> đến vô cực.
+    /// </summary>
+    private static List<KhungLichTuan> TaoLichTuanHieuLuc(
+        int maLopHoc,
+        DateOnly ngayBatDauLop,
+        TimeOnly? gioBatDauLop,
+        TimeOnly? gioKetThucLop,
+        byte? thuBuoi1,
+        byte? thuBuoi2,
+        IReadOnlyList<LichTuanRow> tatCaLich)
+    {
+        var cuaLop = tatCaLich.Where(x => x.MaLopHoc == maLopHoc).ToList();
+
+        var khung = cuaLop
+            .Select(x => new KhungLichTuan(
+                x.ThuTrongTuan,
+                x.GioBatDau,
+                x.GioKetThuc,
+                x.NgayApDungTu,
+                x.NgayApDungDen ?? MaxDate))
+            .ToList();
+
+        var thuDaLich = cuaLop.Select(x => x.ThuTrongTuan).ToHashSet();
+
+        var gioBd = gioBatDauLop ?? GioMacDinhBatDau;
+        var gioKt = gioKetThucLop ?? gioBd.AddHours(2);
+
+        foreach (var thu in new[] { thuBuoi1, thuBuoi2 })
+        {
+            if (thu is not { } giaTri || !thuDaLich.Add(giaTri))
+            {
+                continue;
+            }
+
+            khung.Add(new KhungLichTuan(giaTri, gioBd, gioKt, ngayBatDauLop, MaxDate));
+        }
+
+        return khung;
     }
 
     public Task<bool> PlaceholderExistsAsync(
@@ -354,9 +456,15 @@ public sealed class TeachingAssignmentStore : ITeachingAssignmentStore
             var maGiaoVienMoi = TextValue.Optional(changes.MaGiaoVien);
             entity.MaGiaoVien = maGiaoVienMoi;
 
-            // Gắn người → chuyển "Chờ phân công" sang "Đang phân công";
-            // Bỏ người → quay lại "Chờ phân công" (giữ nguyên nếu đã kết thúc / đã hủy).
-            if (entity.TrangThai is AssignmentStatuses.DangPhanCong or AssignmentStatuses.ChoPhanCong)
+            // Gắn người → "Đang phân công"; bỏ người → về "Chờ phân công".
+            // Ngoại lệ: bản ghi đang "Đã hủy" mà được gán người ⇒ KHÔI PHỤC
+            // (trường hợp hủy nhầm rồi phân công lại — trước đây trạng thái mãi là "Đã hủy").
+            // "Đã kết thúc" giữ nguyên vì là lịch sử: muốn dạy lại thì tạo phân công mới.
+            if (entity.TrangThai == AssignmentStatuses.DaHuy && maGiaoVienMoi is not null)
+            {
+                entity.TrangThai = AssignmentStatuses.DangPhanCong;
+            }
+            else if (entity.TrangThai is AssignmentStatuses.DangPhanCong or AssignmentStatuses.ChoPhanCong)
             {
                 entity.TrangThai = maGiaoVienMoi is null
                     ? AssignmentStatuses.ChoPhanCong

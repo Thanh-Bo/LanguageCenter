@@ -205,6 +205,7 @@ partial class UcLichHoc
         dgvShifts.Visible = false;
         dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "MaCaHoc", HeaderText = "Mã ca", FillWeight = 60 });
         dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "NgayHoc", HeaderText = "Ngày học", FillWeight = 85 });
+        dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "ThuHoc", HeaderText = "Thứ", FillWeight = 60 });
         dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "TenLop", HeaderText = "Lớp học", FillWeight = 150 });
         dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "TenPhong", HeaderText = "Phòng học", FillWeight = 85 });
         dgvShifts.Columns.Add(new DataGridViewTextBoxColumn { Name = "GiaoVien", HeaderText = "Giáo viên giảng dạy", FillWeight = 130 });

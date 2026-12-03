@@ -62,7 +62,9 @@ public sealed class TeacherService : ITeacherService
                 $"Email '{email}' đã được sử dụng bởi tài khoản khác.");
         }
 
-        var soDienThoai = TextValue.Optional(request.SoDienThoai);
+        // Chuẩn hoá trước khi so trùng: số quốc tế "+1 (415) 555-0123" và "+14155550123" là MỘT số.
+        var soDienThoai = TextValue.Optional(
+            request.SoDienThoai is null ? null : TextValue.NormalizePhone(request.SoDienThoai));
 
         if (soDienThoai is not null
             && await _teacherStore.PhoneExistsAsync(soDienThoai, exceptMaGiaoVien: null, cancellationToken))
@@ -80,7 +82,7 @@ public sealed class TeacherService : ITeacherService
             NgaySinh: request.NgaySinh,
             GioiTinh: TextValue.Optional(request.GioiTinh),
             Email: email,
-            SoDienThoai: TextValue.Optional(request.SoDienThoai),
+            SoDienThoai: soDienThoai,
             DiaChi: TextValue.Optional(request.DiaChi),
             LoaiGiaoVien: loaiGiaoVien,
             ChuyenMon: TextValue.Optional(request.ChuyenMon),
@@ -146,18 +148,26 @@ public sealed class TeacherService : ITeacherService
         UpdateTeacherRequest request,
         CancellationToken cancellationToken)
     {
-        var errors = ValidateUpdate(request);
+        var code = maGiaoVien.Trim();
+        var existing = await _teacherStore.GetByCodeAsync(code, cancellationToken);
+
+        if (existing is null)
+        {
+            return OperationResult<TeacherDetailDto>.NotFound($"Không tìm thấy giáo viên '{code}'.");
+        }
+
+        // Luật SĐT phụ thuộc LOẠI hồ sơ đang có trong DB (client không tự khai báo loại khi sửa).
+        var errors = ValidateUpdate(request, ChoPhepSoQuocTe(existing.LoaiGiaoVien));
 
         if (errors.Count > 0)
         {
             return OperationResult<TeacherDetailDto>.BadRequest("Dữ liệu không hợp lệ.", errors);
         }
 
-        var code = maGiaoVien.Trim();
-
-        if (await _teacherStore.GetByCodeAsync(code, cancellationToken) is null)
+        // Chuẩn hoá SĐT trước khi lưu: bỏ khoảng trắng / dấu phân cách của số quốc tế, giữ '+' đầu.
+        if (request.SoDienThoai is not null)
         {
-            return OperationResult<TeacherDetailDto>.NotFound($"Không tìm thấy giáo viên '{code}'.");
+            request.SoDienThoai = TextValue.NormalizePhone(request.SoDienThoai);
         }
 
         if (IsEmptyUpdate(request))
@@ -252,6 +262,13 @@ public sealed class TeacherService : ITeacherService
     private static string ResolveRole(string loaiGiaoVien)
         => loaiGiaoVien == TeacherTypes.TroGiang ? RoleNames.TroGiang : RoleNames.GiaoVien;
 
+    /// <summary>
+    /// Hồ sơ "Giáo viên nước ngoài" được dùng SĐT quốc tế (+84, +1, +44...) và không bắt buộc nhập;
+    /// Giáo viên trong nước và trợ giảng vẫn theo luật số Việt Nam 10 chữ số.
+    /// </summary>
+    private static bool ChoPhepSoQuocTe(string? loaiGiaoVien)
+        => loaiGiaoVien?.Trim() == TeacherTypes.GiaoVienNuocNgoai;
+
     private static List<string> ValidateCreate(CreateTeacherRequest request)
     {
         var errors = new List<string>();
@@ -272,7 +289,8 @@ public sealed class TeacherService : ITeacherService
             errors.Add(ageError!);
         }
 
-        if (!TextValue.IsPlausiblePhone(request.SoDienThoai, out var phoneError))
+        // Giáo viên nước ngoài thường chỉ có số quốc tế (+1, +44...) → cho phép định dạng quốc tế.
+        if (!TextValue.IsPlausiblePhone(request.SoDienThoai, ChoPhepSoQuocTe(request.LoaiGiaoVien), out var phoneError))
         {
             errors.Add(phoneError!);
         }
@@ -291,7 +309,7 @@ public sealed class TeacherService : ITeacherService
         return errors;
     }
 
-    private static List<string> ValidateUpdate(UpdateTeacherRequest request)
+    private static List<string> ValidateUpdate(UpdateTeacherRequest request, bool choPhepSoQuocTe)
     {
         var errors = new List<string>();
 
@@ -316,7 +334,7 @@ public sealed class TeacherService : ITeacherService
             errors.Add(ageError!);
         }
 
-        if (!TextValue.IsPlausiblePhone(request.SoDienThoai, out var phoneError))
+        if (!TextValue.IsPlausiblePhone(request.SoDienThoai, choPhepSoQuocTe, out var phoneError))
         {
             errors.Add(phoneError!);
         }

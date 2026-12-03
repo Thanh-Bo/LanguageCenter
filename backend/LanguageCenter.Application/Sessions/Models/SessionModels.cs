@@ -117,7 +117,11 @@ public sealed class SessionSuggestionDto
 {
     public int MaLopHoc { get; init; }
 
-    public int MaLichHoc { get; init; }
+    /// <summary>
+    /// Lịch định kỳ dùng cho ca này. <c>null</c> khi lớp CHƯA có dòng lịch nào —
+    /// khi đó ca học vẫn tạo được, hệ thống sẽ tự tạo lịch định kỳ từ chính ca học.
+    /// </summary>
+    public int? MaLichHoc { get; init; }
 
     /// <summary>Buổi thứ mấy trong khóa (NULL = lớp đã sinh đủ buổi).</summary>
     public int? SoBuoi { get; init; }
@@ -491,3 +495,20 @@ public sealed class SessionProgressItemDto
     /// <summary>Buổi đang là buổi hiện tại — giao diện tô màu khác.</summary>
     public bool LaBuoiHienTai { get; init; }
 }
+
+/// <summary>
+/// Một ca học KHÁC bị trùng khi tạo/sửa ca (cùng phòng, hoặc cùng giáo viên/trợ giảng,
+/// cùng ngày và giờ chồng lấn). Dùng để báo lỗi CỤ THỂ: trùng lớp nào, mấy giờ.
+/// </summary>
+public sealed record SessionConflictInfo(
+    int MaCaHoc,
+    string MaLop,
+    string TenLop,
+    int MaPhongHoc,
+    string MaPhong,
+    string TenPhong,
+    DateOnly NgayHoc,
+    TimeOnly GioBatDau,
+    TimeOnly GioKetThuc,
+    string? MaGiaoVien,
+    string? MaTroGiang);

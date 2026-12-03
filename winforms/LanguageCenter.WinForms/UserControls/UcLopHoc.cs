@@ -17,8 +17,28 @@ public partial class UcLopHoc : UserControl
     private Button _btnXoa = null!;
     private Button _btnTienDo = null!;
 
+    /// <summary>Xem danh sách HỌC VIÊN + GIÁO VIÊN được phân công của lớp đang chọn.</summary>
+    private Button _btnChiTiet = null!;
+
     /// <summary>Mục lọc đặc biệt trong combo trạng thái: lớp chưa gán giáo viên.</summary>
     private const string ChuaPhanCongOption = "Chưa phân công GV";
+
+    /// <summary>
+    /// Chiều cao thanh công cụ — đủ cho 2 HÀNG:
+    /// hàng 1 = bộ lọc (ô tìm + 2 combo + Tìm + Làm mới), hàng 2 = nút thao tác trên lớp.
+    /// <para>
+    /// Trước đây tất cả nằm trên 1 hàng: tổng bề rộng cần khoảng 1.570 px nên khi thêm nút
+    /// "Học viên &amp; GV" thì cụm nút bên phải tràn sang trái và ĐÈ LÊN nút "Tìm" /
+    /// "Làm mới" (nút "Làm mới" bị che mất).
+    /// </para>
+    /// </summary>
+    private const int ChieuCaoThanhCongCu = 86;
+
+    /// <summary>Toạ độ Y của hàng bộ lọc.</summary>
+    private const int HangLoc = 4;
+
+    /// <summary>Toạ độ Y của hàng nút thao tác.</summary>
+    private const int HangThaoTac = 46;
 
     public UcLopHoc()
     {
@@ -57,12 +77,26 @@ public partial class UcLopHoc : UserControl
         _btnTienDo = UiHelpers.CreateSecondaryButton("Tiến độ lớp", 120, 34);
         _btnTienDo.Click += BtnTienDo_Click;
 
+        // Xem học viên trong lớp + giáo viên / trợ giảng được phân công.
+        _btnChiTiet = UiHelpers.CreateSecondaryButton("Học viên & GV", 140, 34);
+
+        // UseMnemonic = false: nếu để mặc định, dấu "&" bị hiểu là phím tắt
+        // và button hiển thị "Học viên _GV" (mất dấu &, gạch chân chữ G).
+        _btnChiTiet.UseMnemonic = false;
+
+        _btnChiTiet.Click += BtnChiTiet_Click;
+
         pnlToolbar.Controls.Add(_btnSua);
         pnlToolbar.Controls.Add(_btnTrangThai);
         pnlToolbar.Controls.Add(_btnXoa);
         pnlToolbar.Controls.Add(_btnTienDo);
+        pnlToolbar.Controls.Add(_btnChiTiet);
 
         btnAdd.Visible = true;
+
+        // 2 HÀNG: hàng lọc ở trên, hàng thao tác ở dưới (tránh chồng nút khi cửa sổ hẹp).
+        pnlToolbar.Height = ChieuCaoThanhCongCu;
+
         pnlToolbar.Resize += (_, _) => SapXepThanhCongCu();
         SapXepThanhCongCu();
 
@@ -204,7 +238,9 @@ public partial class UcLopHoc : UserControl
                 TenThu(c.ThuBuoi1) is { } t1 && TenThu(c.ThuBuoi2) is { } t2
                     ? $"{t1} · {t2}"
                     : "—",
-                c.SoCaHoc > 0 ? $"{c.SoCaHoc}/20 buổi" : "Chưa sinh buổi",
+                // KHÔNG hiện "/20 buổi": số buổi do KHÓA HỌC quyết định (20, 24, …).
+                // Chỉ hiện số buổi đã sinh của lớp.
+                c.SoCaHoc > 0 ? $"{c.SoCaHoc} buổi" : "Chưa sinh buổi",
                 UiHelpers.FormatDate(c.NgayBatDau),
                 UiHelpers.FormatDate(c.NgayKetThucDuKien),
                 c.TrangThai
@@ -236,16 +272,32 @@ public partial class UcLopHoc : UserControl
               + (status == ChuaPhanCongOption ? " (đang lọc: chưa phân công GV)" : string.Empty);
     }
 
+    /// <summary>
+    /// Sắp xếp thanh công cụ theo 2 hàng, KHÔNG dùng toạ độ cứng của Designer
+    /// (Designer đặt mọi control ở y ≈ 4 nên rất dễ đè nhau khi thêm/bớt nút):
+    /// <list type="number">
+    ///   <item>Hàng 1: ô tìm kiếm → combo khóa học → combo trạng thái → Tìm → Làm mới (căn trái).</item>
+    ///   <item>Hàng 2: Thêm lớp / Sửa lớp / Học viên &amp; GV / Tiến độ lớp / Đổi trạng thái / Xoá lớp (căn phải).</item>
+    /// </list>
+    /// </summary>
     private void SapXepThanhCongCu()
     {
+        // ---- Hàng 1: bộ lọc, căn từ trái sang ----
+        txtSearch.Location = new Point(0, HangLoc + 2);
+        cboKhoaHoc.Location = new Point(txtSearch.Right + 10, HangLoc + 2);
+        cboTrangThai.Location = new Point(cboKhoaHoc.Right + 10, HangLoc + 2);
+        btnSearch.Location = new Point(cboTrangThai.Right + 10, HangLoc);
+        btnRefresh.Location = new Point(btnSearch.Right + 8, HangLoc);
+
+        // ---- Hàng 2: nút thao tác, căn từ phải sang ----
         var right = pnlToolbar.Width - 4;
 
-        foreach (var button in new[] { _btnXoa, _btnTrangThai, _btnTienDo, _btnSua, btnAdd })
+        foreach (var button in new[] { _btnXoa, _btnTrangThai, _btnTienDo, _btnChiTiet, _btnSua, btnAdd })
         {
             if (button is null || !button.Visible) continue;
 
             right -= button.Width;
-            button.Location = new Point(right, 3);
+            button.Location = new Point(Math.Max(0, right), HangThaoTac);
             right -= 8;
         }
     }
@@ -298,6 +350,22 @@ public partial class UcLopHoc : UserControl
         }
 
         using var dlg = new Dialogs.FormTienDoLop(lop.MaLopHoc, $"{lop.MaLop} — {lop.TenLop}");
+        dlg.ShowDialog(FindForm());
+    }
+
+    /// <summary>Mở danh sách HỌC VIÊN trong lớp + GIÁO VIÊN / TRỢ GIẢNG được phân công.</summary>
+    private void BtnChiTiet_Click(object? sender, EventArgs e)
+    {
+        var lop = LopDangChon;
+
+        if (lop is null)
+        {
+            MessageBox.Show(FindForm(), "Vui lòng chọn một lớp học trong bảng.",
+                "Chưa chọn lớp", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        using var dlg = new FormChiTietLop(lop);
         dlg.ShowDialog(FindForm());
     }
 
@@ -391,6 +459,18 @@ public partial class UcLopHoc : UserControl
         if (e.RowIndex < 0) return;
 
         if (dgvClasses.Rows[e.RowIndex].Tag is not ClassListItemDto lop) return;
+
+        // Double-click vào cột "Sĩ số" = xem ngay ai đang học lớp này (thay vì mở form sửa).
+        var tenCot = e.ColumnIndex >= 0 && e.ColumnIndex < dgvClasses.Columns.Count
+            ? dgvClasses.Columns[e.ColumnIndex].Name
+            : string.Empty;
+
+        if (tenCot is "SiSo" or "PhanCong")
+        {
+            using var xem = new FormChiTietLop(lop);
+            xem.ShowDialog(FindForm());
+            return;
+        }
 
         using var dlg = new FormLopHoc(_courses, lop, DanhSachHocVu());
         if (dlg.ShowDialog(FindForm()) == DialogResult.OK)

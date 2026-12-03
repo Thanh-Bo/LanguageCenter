@@ -70,7 +70,7 @@ public sealed class LevelListQuery : PagedQuery
     /// <summary>Lọc theo chương trình.</summary>
     public int? MaChuongTrinh { get; set; }
 
-    /// <summary>Tìm theo tên hoặc ký hiệu cấp độ.</summary>
+    /// <summary>Tìm theo MÃ, tên hoặc ký hiệu cấp độ.</summary>
     public string? Search { get; set; }
 
     /// <summary>"Hoạt động" / "Ngừng hoạt động".</summary>
@@ -98,6 +98,12 @@ public sealed class LevelListItemDto
 
     /// <summary>Đơn vị: TUẦN.</summary>
     public int? ThoiLuongDuKienTuan { get; init; }
+
+    /// <summary>Điều kiện đầu vào (tối đa 1000 ký tự).</summary>
+    public string? DieuKienDauVao { get; init; }
+
+    /// <summary>Chuẩn đầu ra cam kết (tối đa 1000 ký tự).</summary>
+    public string? KetQuaDauRa { get; init; }
 
     public string TrangThai { get; init; } = string.Empty;
 

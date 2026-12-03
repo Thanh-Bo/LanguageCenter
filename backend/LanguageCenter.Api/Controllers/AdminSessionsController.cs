@@ -52,7 +52,7 @@ public sealed class AdminSessionsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SuggestAsync(
         [FromQuery] int maLopHoc,
-        [FromQuery] int maLichHoc,
+        [FromQuery] int? maLichHoc,
         CancellationToken cancellationToken)
         => (await _sessionService.GetSuggestionAsync(maLopHoc, maLichHoc, cancellationToken)).ToActionResult();
 
