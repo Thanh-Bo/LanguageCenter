@@ -301,6 +301,10 @@ public sealed class SessionStore : ISessionStore
         CancellationToken cancellationToken)    {
         var code = maGiaoVien.Trim();
 
+        // Lớp đã tới ngày khai giảng thì tự mở → tổng quan giáo viên không còn
+        // hiện "Chuẩn bị mở" cho lớp đang dạy.
+        await TuDongMoLopAsync(cancellationToken);
+
         return await _dbContext.PhanCongGiangDays
             .AsNoTracking()
             .Where(x => x.MaGiaoVien == code && x.TrangThai == AssignmentStatuses.DangPhanCong)
@@ -681,6 +685,21 @@ public sealed class SessionStore : ISessionStore
                             || x.TrangThai == SessionStatuses.DangDienRa))
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.TrangThai, SessionStatuses.DaHoanThanh),
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Lớp đã tới NGÀY KHAI GIẢNG thì tự chuyển <c>Chuẩn bị mở</c> → <c>Đang học</c>
+    /// (CHỈ tự mở, không tự đóng).
+    /// </summary>
+    private Task<int> TuDongMoLopAsync(CancellationToken cancellationToken)
+    {
+        var homNay = DateOnly.FromDateTime(DateTime.Now);
+
+        return _dbContext.LopHocs
+            .Where(x => x.TrangThai == ClassStatuses.ChuanBiMo && x.NgayBatDau <= homNay)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, ClassStatuses.DangHoc),
                 cancellationToken);
     }
 

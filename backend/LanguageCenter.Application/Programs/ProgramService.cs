@@ -162,6 +162,41 @@ public sealed class ProgramService : IProgramService
         return OperationResult<ProgramDetailDto>.Ok(updated!);
     }
 
+    public async Task<OperationResult<ProgramDetailDto>> DeleteAsync(
+        int maChuongTrinh,
+        CancellationToken cancellationToken)
+    {
+        var current = await _programStore.GetDetailAsync(maChuongTrinh, cancellationToken);
+
+        if (current is null)
+        {
+            return OperationResult<ProgramDetailDto>.NotFound($"Không tìm thấy chương trình có id = {maChuongTrinh}.");
+        }
+
+        // Còn cấp độ → chặn và nói rõ số lượng.
+        if (current.SoCapDo > 0)
+        {
+            return OperationResult<ProgramDetailDto>.Conflict(
+                $"Không xoá được chương trình '{current.TenChuongTrinh}' vì đang có {current.SoCapDo} cấp độ. "
+                + "Hãy xoá các cấp độ đó trước, hoặc đổi trạng thái sang 'Ngừng hoạt động'.");
+        }
+
+        var outcome = await _programStore.DeleteAsync(maChuongTrinh, cancellationToken);
+
+        if (outcome == WriteOutcome.NotFound)
+        {
+            return OperationResult<ProgramDetailDto>.NotFound($"Không tìm thấy chương trình có id = {maChuongTrinh}.");
+        }
+
+        if (outcome == WriteOutcome.Conflict)
+        {
+            return OperationResult<ProgramDetailDto>.Conflict(
+                $"Không xoá được chương trình '{current.TenChuongTrinh}': vẫn còn cấp độ tham chiếu tới.");
+        }
+
+        return OperationResult<ProgramDetailDto>.NoContent();
+    }
+
     // ========================================================================
     // PRIVATE HELPERS
     // ========================================================================

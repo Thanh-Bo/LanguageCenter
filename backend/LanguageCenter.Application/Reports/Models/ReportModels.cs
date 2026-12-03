@@ -263,6 +263,12 @@ public sealed class AcademicReportDto
 
     public int SoThieuDiem { get; init; }
 
+    /// <summary>Số học viên ĐẠT (tổng kết ≥ 5.0).</summary>
+    public int SoDat { get; init; }
+
+    /// <summary>Số học viên KHÔNG ĐẠT (đã đủ điểm nhưng tổng kết &lt; 5.0).</summary>
+    public int SoKhongDat { get; init; }
+
     public decimal? DiemTongKetTrungBinh { get; init; }
 
     public decimal? DiemCaoNhat { get; init; }
@@ -285,6 +291,9 @@ public sealed class AcademicStudentRowDto
 
     /// <summary>Điểm tổng kết thang 10 — cùng công thức đã chốt ở Phase 5.</summary>
     public decimal? DiemTongKet { get; init; }
+
+    /// <summary><c>"Đạt"</c> khi tổng kết ≥ 5.0; <c>"Không đạt"</c> khi &lt; 5.0; null nếu chưa đủ điểm.</summary>
+    public string? KetQua { get; init; }
 
     public IReadOnlyList<AcademicComponentScoreDto> ThanhPhan { get; init; } = [];
 

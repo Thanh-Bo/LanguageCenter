@@ -158,8 +158,20 @@ export function HVTienDoKhoaHoc() {
           nhan="Điểm tổng kết"
           giaTri={lop.diemTongKet != null ? lop.diemTongKet.toFixed(2) : '—'}
           icon="chart"
-          tone="amber"
-          moTa={`${soDauDiemDaCo}/${lop.thanhPhan.length} đầu điểm đã có`}
+          tone={
+            lop.diemTongKet == null
+              ? 'amber'
+              : lop.diemTongKet >= 5
+                ? 'emerald'
+                : 'rose'
+          }
+          moTa={
+            lop.diemTongKet == null
+              ? `${soDauDiemDaCo}/${lop.thanhPhan.length} đầu điểm đã có`
+              : lop.diemTongKet >= 5
+                ? 'Đạt (tổng kết ≥ 5.0)'
+                : 'Không đạt (tổng kết < 5.0)'
+          }
         />
         <TheChiSo
           nhan="Học phí còn thiếu"

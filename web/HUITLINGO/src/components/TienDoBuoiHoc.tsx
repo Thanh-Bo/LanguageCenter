@@ -5,6 +5,12 @@ import { Icon } from './BieuTuong'
 import type { ClassProgress, SessionProgressItem } from '../lib/api/types'
 import { dinhDangKhoangGio, dinhDangNgay } from '../lib/format'
 
+/** Buổi thi cuối kỳ (tím). */
+const laBuoiThi = (b: SessionProgressItem) => b.loaiBuoi === 'Buổi thi'
+
+/** Buổi kiểm tra giữa kỳ / bài kiểm tra (vàng). KHÁC với buổi thi. */
+const laKiemTra = (b: SessionProgressItem) => b.loaiBuoi === 'Kiểm tra'
+
 /** Class màu cho một ô buổi học. */
 export function lopMauBuoi(b: SessionProgressItem): string {
   if (b.trangThai === 'Đã hủy') {
@@ -12,12 +18,14 @@ export function lopMauBuoi(b: SessionProgressItem): string {
   }
 
   if (b.laBuoiHienTai) {
-    return b.laBuoiThi
-      ? 'border-violet-500 bg-violet-100 text-violet-800 ring-2 ring-blue-500'
-      : 'border-blue-500 bg-blue-50 text-blue-800 ring-2 ring-blue-500'
+    if (laBuoiThi(b)) return 'border-violet-500 bg-violet-100 text-violet-800 ring-2 ring-blue-500'
+    if (laKiemTra(b)) return 'border-amber-500 bg-amber-100 text-amber-800 ring-2 ring-blue-500'
+    return 'border-blue-500 bg-blue-50 text-blue-800 ring-2 ring-blue-500'
   }
 
-  if (b.laBuoiThi) return 'border-violet-300 bg-violet-50 text-violet-700'
+  if (laBuoiThi(b)) return 'border-violet-300 bg-violet-50 text-violet-700'
+
+  if (laKiemTra(b)) return 'border-amber-300 bg-amber-50 text-amber-700'
 
   if (b.daHoc) return 'border-emerald-200 bg-emerald-50 text-emerald-700'
 
@@ -141,11 +149,15 @@ export function TienDoBuoiHoc({
                 <span className="text-[11px] font-medium opacity-80">
                   {dinhDangNgay(b.ngayHoc)}
                 </span>
-                {b.laBuoiThi && (
+                {laBuoiThi(b) ? (
                   <span className="mt-0.5 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     THI
                   </span>
-                )}
+                ) : laKiemTra(b) ? (
+                  <span className="mt-0.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    KT
+                  </span>
+                ) : null}
               </button>
             )
           })}

@@ -28,4 +28,9 @@ public interface IProgramService
         int maChuongTrinh,
         UpdateStatusRequest request,
         CancellationToken cancellationToken);
+
+    /// <summary>Xoá hẳn chương trình — chỉ khi không còn cấp độ nào trực thuộc.</summary>
+    Task<OperationResult<ProgramDetailDto>> DeleteAsync(
+        int maChuongTrinh,
+        CancellationToken cancellationToken);
 }

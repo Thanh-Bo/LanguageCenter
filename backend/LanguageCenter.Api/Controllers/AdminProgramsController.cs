@@ -74,4 +74,15 @@ public sealed class AdminProgramsController : ControllerBase
         [FromBody] UpdateStatusRequest request,
         CancellationToken cancellationToken)
         => (await _programService.UpdateStatusAsync(id, request, cancellationToken)).ToActionResult();
+
+    /// <summary>
+    /// Xoá hẳn chương trình. Chỉ xoá được khi không còn cấp độ nào trực thuộc
+    /// (nếu còn sẽ trả 409 kèm hướng dẫn).
+    /// </summary>
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteAsync(int id, CancellationToken cancellationToken)
+        => (await _programService.DeleteAsync(id, cancellationToken)).ToActionResult();
 }

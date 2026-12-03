@@ -253,4 +253,37 @@ public sealed class LevelStore : ILevelStore
 
         return WriteOutcome.Success;
     }
+
+    public async Task<WriteOutcome> DeleteAsync(int maCapDo, CancellationToken cancellationToken)
+    {
+        var entity = await _dbContext.CapDos
+            .FirstOrDefaultAsync(x => x.MaCapDo == maCapDo, cancellationToken);
+
+        if (entity is null)
+        {
+            return WriteOutcome.NotFound;
+        }
+
+        // Còn bản ghi con → không xoá (FK Restrict ở database).
+        var dangDung =
+            await _dbContext.KhoaHocs.AnyAsync(x => x.MaCapDo == maCapDo, cancellationToken)
+            || await _dbContext.KiemTraDauVaos.AnyAsync(x => x.MaCapDoDanhGia == maCapDo, cancellationToken);
+
+        if (dangDung)
+        {
+            return WriteOutcome.Conflict;
+        }
+
+        _dbContext.CapDos.Remove(entity);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return WriteOutcome.Success;
+        }
+        catch (DbUpdateException)
+        {
+            return WriteOutcome.Conflict;
+        }
+    }
 }

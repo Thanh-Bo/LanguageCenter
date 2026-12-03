@@ -182,6 +182,12 @@ public sealed class AcademicLookupStore : IAcademicLookupStore
         int maLopHoc,
         int maLoaiDiem,
         CancellationToken cancellationToken)
+        => (await GetExamSessionAsync(maLopHoc, maLoaiDiem, cancellationToken))?.NgayHoc;
+
+    public async Task<ExamSessionInfo?> GetExamSessionAsync(
+        int maLopHoc,
+        int maLoaiDiem,
+        CancellationToken cancellationToken)
     {
         var tenLoaiDiem = await _dbContext.LoaiDiems
             .AsNoTracking()
@@ -198,10 +204,11 @@ public sealed class AcademicLookupStore : IAcademicLookupStore
             .AsNoTracking()
             .Where(x => x.MaLopHoc == maLopHoc
                         && (x.LoaiBuoi == SessionKinds.KiemTra || x.LoaiBuoi == SessionKinds.BuoiThi))
-            .Select(x => new ExamSessionInfo(x.MaCaHoc, x.SoBuoi, x.NgayHoc, x.LoaiBuoi))
+            .Select(x => new ExamSessionInfo(
+                x.MaCaHoc, x.SoBuoi, x.NgayHoc, x.LoaiBuoi, x.MaGiaoVienThucTe))
             .ToListAsync(cancellationToken);
 
-        return ExamSchedule.ResolveExamDate(tenLoaiDiem, buoi);
+        return ExamSchedule.ResolveExamSession(tenLoaiDiem, buoi);
     }
 }
 

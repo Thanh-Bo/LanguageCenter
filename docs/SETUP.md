@@ -47,8 +47,12 @@ npm --version
 | 13 | `DonNoiDungBaiHoc_v13.sql` | Chuẩn hoá nội dung bài học |
 | 14 | `DongBo_NgayNhapHoc_v14.sql` | Ngày nhập học = ngày bắt đầu lớp |
 | 43 | `LichHoc_BoSungThu_v43.sql` | Bổ sung dòng lịch còn thiếu theo 2 thứ của lớp (lớp có Thứ 2 & Thứ 4 nhưng chỉ 1 lịch) + UNIQUE index chống trùng |
+| 44 | `Reset_DuLieu_v42.sql` | **RESET dữ liệu**: xoá sạch toàn bộ dữ liệu nghiệp vụ, chỉ giữ `VaiTro` + tài khoản Quản trị viên (+ dòng `NhanVien` tương ứng) + danh mục `ChuongTrinh → CapDo → KhoaHoc → NoiDungBaiHoc → LoaiDiem`. Có chế độ `THU` chạy thử trước khi `XOA` |
 
 Chạy bằng SSMS: **File → Open → File…** → Execute (`F5`). Mỗi script đều idempotent (chạy lại an toàn) trừ `v2`/`DuLieuMau_v2`.
+
+> 👥 **Làm việc nhóm**: xem [DB_SYNC.md](DB_SYNC.md) — cách chia sẻ database (file `.bak` hoặc chuỗi script),
+> cấu hình `appsettings.Development.json`, `Jwt:Key` và checklist nghiệm thu cho từng máy.
 
 ### Khôi phục tài khoản Quản trị viên
 

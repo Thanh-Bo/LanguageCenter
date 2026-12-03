@@ -243,8 +243,8 @@ public sealed class ClassService : IClassService
         if (!check.CanDelete)
         {
             return OperationResult<bool>.Conflict(
-                $"Không thể xóa lớp vì đang có dữ liệu liên quan ({check.Reason}). " +
-                "Hãy dùng chức năng đổi trạng thái sang 'Đã hủy' thay vì xóa.");
+                $"Không thể xóa lớp vì {check.Reason}. "
+                + "Hãy xử lý dữ liệu đó trước, hoặc chỉ đổi trạng thái sang 'Đã hủy'.");
         }
 
         var outcome = await _classStore.DeleteAsync(maLopHoc, cancellationToken);

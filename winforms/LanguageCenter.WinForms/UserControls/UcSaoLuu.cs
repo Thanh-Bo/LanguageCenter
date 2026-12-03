@@ -96,6 +96,8 @@ public sealed class UcSaoLuu : UserControl
         _grid.ColumnHeadersHeight = 38;
         _grid.RowTemplate.Height = 30;
         _grid.DefaultCellStyle.Font = Theme.FontRegular;
+        _grid.ScrollBars = ScrollBars.Vertical;   // luôn có thanh cuộn dọc để không mất dòng
+        _grid.SelectionChanged += (_, _) => CapNhatLuaChon();
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "TenFile", HeaderText = "Tên file", FillWeight = 260 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "KichThuoc", HeaderText = "Kích thước", FillWeight = 100 });
@@ -115,7 +117,7 @@ public sealed class UcSaoLuu : UserControl
         footer.Controls.Add(_btnPhucHoi);
 
         _lblThongBao.AutoSize = false;
-        _lblThongBao.Size = new Size(760, 44);
+        _lblThongBao.Size = new Size(780, 44);
         _lblThongBao.Font = Theme.FontSub;
         _lblThongBao.ForeColor = Theme.Muted;
         _lblThongBao.Location = new Point(250, 18);
@@ -169,6 +171,11 @@ public sealed class UcSaoLuu : UserControl
 
         foreach (var f in result.Data.Items)
         {
+            if (f is null)
+            {
+                continue;
+            }
+
             var idx = _grid.Rows.Add(
                 f.TenFile,
                 $"{f.KichThuocMb:N2} MB",
@@ -178,10 +185,59 @@ public sealed class UcSaoLuu : UserControl
             _grid.Rows[idx].Tag = f.DuongDan;
         }
 
+        // Chọn VÀ cuộn về dòng đầu.
+        // Nếu grid được nạp lúc chiều cao còn 0 (control chưa layout xong), WinForms giữ
+        // FirstDisplayedScrollingRowIndex ở CUỐI danh sách → các file mới nhất bị khuất phía trên.
+        // Vì vậy phải cuộn lại một lần nữa sau khi control đã hiển thị.
+        ChonDong(0);
+
+        if (IsHandleCreated)
+        {
+            BeginInvoke(new Action(() => ChonDong(0)));
+        }
+
+        CapNhatLuaChon();
+    }
+
+    /// <summary>Chọn dòng chỉ định và đưa danh sách về đúng vị trí nhìn thấy.</summary>
+    private void ChonDong(int index)
+    {
+        if (index < 0 || index >= _grid.Rows.Count)
+        {
+            return;
+        }
+
+        _grid.ClearSelection();
+        _grid.Rows[index].Selected = true;
+        _grid.CurrentCell = _grid.Rows[index].Cells[0];
+
+        try
+        {
+            _grid.FirstDisplayedScrollingRowIndex = index;
+        }
+        catch (InvalidOperationException)
+        {
+            // Grid chưa có handle hoặc chưa đủ chỗ hiển thị → bỏ qua, BeginInvoke sẽ thử lại.
+        }
+    }
+
+    /// <summary>Cập nhật trạng thái nút Phục hồi + mô tả file đang chọn.</summary>
+    private void CapNhatLuaChon()
+    {
+        var duongDan = _grid.CurrentRow?.Tag as string;
+
+        _btnPhucHoi.Enabled = duongDan is not null;
         _lblThongBao.ForeColor = Theme.Muted;
-        _lblThongBao.Text = result.Data.Items.Count == 0
-            ? "Chưa có bản sao lưu nào trong thư mục này."
-            : $"Tìm thấy {result.Data.Items.Count} bản sao lưu trong {result.Data.ThuMuc}.";
+
+        if (_grid.Rows.Count == 0)
+        {
+            _lblThongBao.Text = "Chưa có bản sao lưu nào trong thư mục này.";
+            return;
+        }
+
+        _lblThongBao.Text = duongDan is null
+            ? "Chọn một file trong bảng rồi bấm 'Phục hồi' — dữ liệu hiện tại sẽ bị THAY THẾ."
+            : $"Đang chọn: {Path.GetFileName(duongDan)}";
     }
 
     private async Task SaoLuuAsync()
@@ -214,7 +270,13 @@ public sealed class UcSaoLuu : UserControl
 
     private async Task PhucHoiAsync()
     {
-        if (_grid.CurrentRow?.Tag is not string duongDan)
+        // Ưu tiên dòng đang chọn; nếu CurrentRow chưa có thì lấy dòng được chọn đầu tiên.
+        var duongDan = (_grid.CurrentRow?.Tag as string)
+                       ?? _grid.SelectedRows.Cast<DataGridViewRow>()
+                           .Select(r => r.Tag as string)
+                           .FirstOrDefault(x => x is not null);
+
+        if (duongDan is null)
         {
             MessageBox.Show(FindForm(), "Vui lòng chọn một file sao lưu trong bảng.",
                 "Chưa chọn file", MessageBoxButtons.OK, MessageBoxIcon.Information);

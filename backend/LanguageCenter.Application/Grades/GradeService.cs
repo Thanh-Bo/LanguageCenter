@@ -101,11 +101,20 @@ public sealed class GradeService : IGradeService
         }
 
         // ---- Ràng buộc: chỉ được nhập điểm SAU khi buổi kiểm tra / thi đã diễn ra ----
-        var examError = await CheckExamDateAsync(
-            enrollment.MaLopHoc,
-            request.MaLoaiDiem,
-            gradeType.TenLoaiDiem,
-            cancellationToken);
+        // Quản trị viên có thể gửi boQuaNgayThi = true để nhập thử / nhập bù.
+        if (request.BoQuaNgayThi && !actor.IsAdmin)
+        {
+            return OperationResult<GradeDetailDto>.Forbidden(
+                "Chỉ Quản trị viên được nhập điểm trước ngày thi.");
+        }
+
+        var examError = request.BoQuaNgayThi
+            ? null
+            : await CheckExamDateAsync(
+                enrollment.MaLopHoc,
+                request.MaLoaiDiem,
+                gradeType.TenLoaiDiem,
+                cancellationToken);
 
         if (examError is not null)
         {
@@ -189,6 +198,14 @@ public sealed class GradeService : IGradeService
                 return OperationResult<GradeDetailDto>.Forbidden(
                     "Bạn không được phân công giảng dạy lớp của đăng ký này.");
             }
+
+            var examOwnerError = await CheckExamOwnerAsync(
+                enrollment.MaLopHoc, request.MaLoaiDiem, gradeType.TenLoaiDiem, actor, cancellationToken);
+
+            if (examOwnerError is not null)
+            {
+                return OperationResult<GradeDetailDto>.Forbidden(examOwnerError);
+            }
         }
 
         var result = await _gradeStore.CreateAsync(request, maGiaoVien, cancellationToken);
@@ -234,14 +251,31 @@ public sealed class GradeService : IGradeService
                 return OperationResult<GradeDetailDto>.Forbidden(
                     "Bạn không được phân công giảng dạy lớp của bản ghi điểm này.");
             }
+
+            var examOwnerError = await CheckExamOwnerAsync(
+                current.MaLopHoc, current.MaLoaiDiem, current.TenLoaiDiem, actor, cancellationToken);
+
+            if (examOwnerError is not null)
+            {
+                return OperationResult<GradeDetailDto>.Forbidden(examOwnerError);
+            }
         }
 
         // ---- Ràng buộc: chỉ được sửa điểm SAU khi buổi kiểm tra / thi đã diễn ra ----
-        var examError = await CheckExamDateAsync(
-            current.MaLopHoc,
-            current.MaLoaiDiem,
-            current.TenLoaiDiem,
-            cancellationToken);
+        // Quản trị viên có thể gửi boQuaNgayThi = true để sửa sớm / sửa bù.
+        if (request.BoQuaNgayThi && !actor.IsAdmin)
+        {
+            return OperationResult<GradeDetailDto>.Forbidden(
+                "Chỉ Quản trị viên được sửa điểm trước ngày thi.");
+        }
+
+        var examError = request.BoQuaNgayThi
+            ? null
+            : await CheckExamDateAsync(
+                current.MaLopHoc,
+                current.MaLoaiDiem,
+                current.TenLoaiDiem,
+                cancellationToken);
 
         if (examError is not null)
         {
@@ -293,6 +327,14 @@ public sealed class GradeService : IGradeService
             {
                 return OperationResult<bool>.Forbidden(
                     "Bạn không được phân công giảng dạy lớp của bản ghi điểm này.");
+            }
+
+            var examOwnerError = await CheckExamOwnerAsync(
+                current.MaLopHoc, current.MaLoaiDiem, current.TenLoaiDiem, actor, cancellationToken);
+
+            if (examOwnerError is not null)
+            {
+                return OperationResult<bool>.Forbidden(examOwnerError);
             }
         }
 
@@ -389,6 +431,7 @@ public sealed class GradeService : IGradeService
                 CanhBaoTrongSo = tongTrongSo != 100m,
                 DuDieuKien = summary.DuDieuKien,
                 DiemTongKet = summary.DiemTongKet,
+                KetQua = summary.KetQua,
                 ThanhPhan = summary.ThanhPhan,
                 ThanhPhanConThieu = summary.ThanhPhanConThieu
             });
@@ -433,6 +476,53 @@ public sealed class GradeService : IGradeService
             ? null
             : $"Đầu điểm '{tenLoaiDiem}' có buổi thi ngày {ngay:dd/MM/yyyy} — " +
               "chỉ được nhập điểm từ ngày đó trở đi.";
+    }
+
+    /// <summary>
+    /// LUẬT “BUỔI THI CỦA AI THÌ NGƯỜI ĐÓ NHẬP”:
+    /// đầu điểm là BÀI THI (Giữa kỳ n / Cuối kỳ n / Kiểm tra / Thi) → chỉ giáo viên THỰC TẾ dạy
+    /// buổi kiểm tra/thi tương ứng mới được nhập / sửa / xoá.
+    /// <para>
+    /// Đầu điểm KHÔNG phải bài thi (Chuyên cần, Bài tập…) → mọi giáo viên được phân công lớp
+    /// đều nhập được. Trợ giảng không vào được API ghi điểm (chỉ đọc).
+    /// </para>
+    /// </summary>
+    private async Task<string?> CheckExamOwnerAsync(
+        int? maLopHoc,
+        int maLoaiDiem,
+        string tenLoaiDiem,
+        GradeActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (actor.IsAdmin || maLopHoc is not { } lop)
+        {
+            return null;
+        }
+
+        var session = await _lookupStore.GetExamSessionAsync(lop, maLoaiDiem, cancellationToken);
+
+        if (session is null)
+        {
+            return null;   // không phải bài thi, hoặc lớp chưa sinh buổi tương ứng
+        }
+
+        var giaoVienPhuTrach = session.MaGiaoVienThucTe?.Trim();
+
+        if (string.IsNullOrEmpty(giaoVienPhuTrach))
+        {
+            return null;   // buổi chưa gán giáo viên thực tế → không chặn
+        }
+
+        var code = actor.TenDangNhap.Trim();
+
+        if (string.Equals(giaoVienPhuTrach, code, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return $"Buổi '{session.LoaiBuoi}' ngày {session.NgayHoc:dd/MM/yyyy} của đầu điểm "
+             + $"'{tenLoaiDiem}' do giáo viên {giaoVienPhuTrach} phụ trách — chỉ giáo viên đó được nhập điểm. "
+             + "Riêng Chuyên cần / Bài tập thì mọi giáo viên của lớp đều nhập được.";
     }
 
     private static List<string> ValidateScore(
@@ -526,6 +616,7 @@ public sealed class GradeService : IGradeService
             HoTen = hoTen,
             DuDieuKien = duDieuKien,
             DiemTongKet = tongKet,
+            KetQua = GradeRules.KetQua(tongKet),
             ThanhPhan = thanhPhan,
             ThanhPhanConThieu = conThieu
         };

@@ -263,9 +263,15 @@ export const giaoVienApi = {
     lanKiemTra?: number
     /** Gắn bài kiểm tra với buổi thi (tuỳ chọn). */
     maCaHoc?: number | null
+    /** Quản trị viên BẮT BUỘC gửi giáo viên ghi nhận điểm (cột DiemSo.MaGiaoVien NOT NULL). */
+    maGiaoVien?: string | null
+    /** Quản trị viên: cho phép nhập trước ngày thi (nhập thử / nhập bù). */
+    boQuaNgayThi?: boolean
   }) => http.post<GradeItem>('/admin/grades', body),
-  suaDiem: (maDiemSo: number, body: { diem: number; nhanXet?: string | null }) =>
-    http.patch<GradeItem>(`/admin/grades/${maDiemSo}`, body),
+  suaDiem: (
+    maDiemSo: number,
+    body: { diem: number; nhanXet?: string | null; boQuaNgayThi?: boolean },
+  ) => http.patch<GradeItem>(`/admin/grades/${maDiemSo}`, body),
   xoaDiem: (maDiemSo: number) => http.delete<void>(`/admin/grades/${maDiemSo}`),
 }
 

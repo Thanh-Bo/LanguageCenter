@@ -243,16 +243,33 @@ public sealed class CourseStore : ICourseStore
             return WriteOutcome.NotFound;
         }
 
-        // Còn dữ liệu con → không xoá (FK Restrict ở database).
-        var dangDung =
+        // Chỉ CHẶN khi khóa đã được dùng thật (có lớp học hoặc đăng ký học).
+        // Nội dung buổi / đầu điểm chỉ là "khung" của khóa nên xoá kèm theo.
+        var dangDuocSuDung =
             await _dbContext.LopHocs.AnyAsync(x => x.MaKhoaHoc == maKhoaHoc, cancellationToken)
-            || await _dbContext.DangKyHocs.AnyAsync(x => x.MaKhoaHoc == maKhoaHoc, cancellationToken)
-            || await _dbContext.NoiDungBaiHocs.AnyAsync(x => x.MaKhoaHoc == maKhoaHoc, cancellationToken)
-            || await _dbContext.LoaiDiems.AnyAsync(x => x.MaKhoaHoc == maKhoaHoc, cancellationToken);
+            || await _dbContext.DangKyHocs.AnyAsync(x => x.MaKhoaHoc == maKhoaHoc, cancellationToken);
 
-        if (dangDung)
+        if (dangDuocSuDung)
         {
             return WriteOutcome.Conflict;
+        }
+
+        var noiDung = await _dbContext.NoiDungBaiHocs
+            .Where(x => x.MaKhoaHoc == maKhoaHoc)
+            .ToListAsync(cancellationToken);
+
+        var dauDiem = await _dbContext.LoaiDiems
+            .Where(x => x.MaKhoaHoc == maKhoaHoc)
+            .ToListAsync(cancellationToken);
+
+        if (noiDung.Count > 0)
+        {
+            _dbContext.NoiDungBaiHocs.RemoveRange(noiDung);
+        }
+
+        if (dauDiem.Count > 0)
+        {
+            _dbContext.LoaiDiems.RemoveRange(dauDiem);
         }
 
         _dbContext.KhoaHocs.Remove(entity);

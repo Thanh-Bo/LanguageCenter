@@ -185,7 +185,7 @@ public sealed class CourseService : ICourseService
         if (outcome == WriteOutcome.Conflict)
         {
             return OperationResult<CourseDetailDto>.Conflict(
-                "Không xoá được khóa học vì đang có lớp học / đăng ký học / nội dung buổi học / loại điểm. "
+                "Không xoá được khóa học vì đã có lớp học hoặc đăng ký học. "
                 + "Hãy đổi trạng thái sang 'Đã kết thúc' thay vì xoá.");
         }
 

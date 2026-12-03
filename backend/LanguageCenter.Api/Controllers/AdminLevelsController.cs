@@ -73,4 +73,15 @@ public sealed class AdminLevelsController : ControllerBase
         [FromBody] UpdateStatusRequest request,
         CancellationToken cancellationToken)
         => (await _levelService.UpdateStatusAsync(id, request, cancellationToken)).ToActionResult();
+
+    /// <summary>
+    /// Xoá hẳn cấp độ. Chỉ xoá được khi chưa có khóa học / kiểm tra đầu vào nào tham chiếu tới
+    /// (nếu còn sẽ trả 409 kèm hướng dẫn).
+    /// </summary>
+    [HttpDelete("{id:int}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteAsync(int id, CancellationToken cancellationToken)
+        => (await _levelService.DeleteAsync(id, cancellationToken)).ToActionResult();
 }

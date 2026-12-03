@@ -26,14 +26,12 @@ type FormNgayLe = {
   ngay: string
   denNgay: string
   tenNgayLe: string
-  ghiChu: string
 }
 
 const FORM_RONG = (): FormNgayLe => ({
   ngay: homNayIso(),
   denNgay: '',
   tenNgayLe: '',
-  ghiChu: '',
 })
 
 /** Đếm số ngày nghỉ (bao gồm cả ngày đầu và ngày cuối). */
@@ -105,7 +103,6 @@ export function AdminNgayLe() {
       ngay: holiday.ngay,
       denNgay: holiday.denNgay ?? '',
       tenNgayLe: holiday.tenNgayLe,
-      ghiChu: holiday.ghiChu ?? '',
     })
     setLoiForm(null)
     setMoForm(true)
@@ -143,7 +140,6 @@ export function AdminNgayLe() {
           denNgay,
           xoaDenNgay: denNgay === null,
           tenNgayLe: ten,
-          ghiChu: form.ghiChu.trim() || null,
         })
         hien('Đã cập nhật kỳ nghỉ.', 'thanhCong')
       } else {
@@ -151,7 +147,6 @@ export function AdminNgayLe() {
           ngay: form.ngay,
           denNgay,
           tenNgayLe: ten,
-          ghiChu: form.ghiChu.trim() || null,
         })
         hien('Đã thêm kỳ nghỉ.', 'thanhCong')
       }
@@ -215,11 +210,6 @@ export function AdminNgayLe() {
           )}
         </div>
       ),
-    },
-    {
-      tieuDe: 'Ghi chú',
-      khoa: 'ghiChu',
-      render: (h) => h.ghiChu || '—',
     },
     {
       tieuDe: '',
@@ -358,21 +348,6 @@ export function AdminNgayLe() {
               placeholder="Ví dụ: Tết Nguyên đán Bính Ngọ"
               value={form.tenNgayLe}
               onChange={(e) => setForm({ ...form, tenNgayLe: e.target.value })}
-              className={LOP_INPUT}
-            />
-          </div>
-
-          <div>
-            <label className={LOP_NHAN} htmlFor="ghi-chu">
-              Ghi chú
-            </label>
-            <input
-              id="ghi-chu"
-              type="text"
-              maxLength={200}
-              placeholder="Trung tâm nghỉ toàn bộ"
-              value={form.ghiChu}
-              onChange={(e) => setForm({ ...form, ghiChu: e.target.value })}
               className={LOP_INPUT}
             />
           </div>

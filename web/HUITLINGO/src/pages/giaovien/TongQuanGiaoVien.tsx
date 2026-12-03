@@ -225,7 +225,6 @@ export function GVTongQuan() {
                             {l.maLop} · {l.tenKhoaHoc}
                           </p>
                         </div>
-                        <Nhan>{l.trangThai}</Nhan>
                       </div>
 
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white">

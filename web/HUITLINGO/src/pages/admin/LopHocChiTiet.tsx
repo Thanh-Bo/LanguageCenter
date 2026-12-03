@@ -1,4 +1,4 @@
-// Chi tiết lớp học cho Admin: Tiến độ · Lịch & ca học · Phân công · Học viên.
+// Chi tiết lớp học cho Admin: Tiến độ · Lịch & ca học · Phân công · Học viên · Điểm số · Điểm danh.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '../../components/BieuTuong'
 import { TienDoBuoiHoc } from '../../components/TienDoBuoiHoc'
@@ -12,11 +12,14 @@ import {
   TrongRong,
 } from '../../components/ui'
 import { dungToast } from '../../components/ui/toast'
-import { caHocApi, giaoVienAdminApi, lopHocApi } from '../../lib/api/endpoints'
+import { caHocApi, baoCaoApi, giaoVienAdminApi, giaoVienApi, lopHocApi } from '../../lib/api/endpoints'
 import type {
+  AcademicReport,
   AssignmentItem,
+  AttendanceSheet,
   ClassProgress,
   EnrollmentItem,
+  GradeItem,
   ScheduleListItem,
   SessionListItem,
   TeacherOption,
@@ -25,14 +28,19 @@ import { LOAI_BUOI, TRANG_THAI_CA_HOC, tenThu } from '../../lib/constants'
 import { dinhDangKhoangGio, dinhDangNgay } from '../../lib/format'
 import { thongDiepLoi } from '../../lib/useApi'
 
-type Tab = 'tienDo' | 'caHoc' | 'phanCong' | 'hocVien'
+type Tab = 'tienDo' | 'caHoc' | 'phanCong' | 'hocVien' | 'diemSo' | 'diemDanh'
 
 const NHAN_TAB: Array<{ khoa: Tab; nhan: string }> = [
   { khoa: 'tienDo', nhan: 'Tiến độ buổi học' },
   { khoa: 'caHoc', nhan: 'Lịch & ca học' },
   { khoa: 'phanCong', nhan: 'Phân công' },
   { khoa: 'hocVien', nhan: 'Học viên' },
+  { khoa: 'diemSo', nhan: 'Điểm số' },
+  { khoa: 'diemDanh', nhan: 'Điểm danh' },
 ]
+
+/** 4 trạng thái điểm danh — khớp CHECK constraint CK_DiemDanh_TrangThai. */
+const TRANG_THAI_DD = ['Có mặt', 'Đi trễ', 'Vắng có phép', 'Vắng'] as const
 
 /** Số buổi tối đa đã diễn ra mà lớp còn nhận học viên (khớp EnrollmentRules backend). */
 const SO_BUOI_TOI_DA_NHAN_HV = 4
@@ -76,11 +84,39 @@ export function LopHocChiTiet({
   const [giaoViens, setGiaoViens] = useState<TeacherOption[]>([])
   const [khongXemDuocDangKy, setKhongXemDuocDangKy] = useState(false)
 
-  /** Danh sách GV chỉ Quản trị viên xem được → lỗi 403 không làm vỡ modal. */
+  // ===== TAB ĐIỂM SỐ =====
+  const [diemLop, setDiemLop] = useState<AcademicReport | null>(null)
+  const [diemDaNhap, setDiemDaNhap] = useState<GradeItem[]>([])
+  const [dangTaiDiem, setDangTaiDiem] = useState(false)
+  /** Quản trị viên bật để nhập điểm TRƯỚC ngày thi (gửi boQuaNgayThi = true). */
+  const [boQuaNgayThi, setBoQuaNgayThi] = useState(false)
+  /** Giáo viên ghi nhận điểm — bắt buộc với Quản trị viên (DiemSo.MaGiaoVien NOT NULL). */
+  const [gvGhiNhan, setGvGhiNhan] = useState('')
+  const [oDangSua, setODangSua] = useState<{ maDangKy: number; maLoaiDiem: number } | null>(null)
+  const [giaTriNhap, setGiaTriNhap] = useState('')
+  const [dangLuuDiem, setDangLuuDiem] = useState(false)
+  /**
+   * Các ô đã nhập nhưng CHƯA lưu — key = "maDangKy:maLoaiDiem".
+   * Chỉ ghi vào DB khi bấm nút "Lưu thay đổi".
+   */
+  const [nhapTam, setNhapTam] = useState<Record<string, string>>({})
+
+  // ===== TAB ĐIỂM DANH =====
+  const [phieu, setPhieu] = useState<AttendanceSheet | null>(null)
+  const [dangTaiPhieu, setDangTaiPhieu] = useState(false)
+  const [suaPhieu, setSuaPhieu] = useState<Record<string, { trangThai: string; ghiChu: string }>>({})
+  const [dangLuuPhieu, setDangLuuPhieu] = useState(false)
+
+  /**
+   * Danh sách GV cho dropdown chọn người dạy của ca.
+   * PHẢI gồm CẢ "Giáo viên" và "Giáo viên nước ngoài" — chỉ loại "Trợ giảng".
+   * (Trước đây lọc cứng loaiGiaoVien = 'Giáo viên' nên buổi lẻ do GV nước ngoài
+   *  phụ trách bị hiện "— Chưa gán —".)
+   */
   const taiGiaoVien = async (): Promise<TeacherOption[]> => {
     try {
-      const kq = await giaoVienAdminApi.danhSach({ loaiGiaoVien: 'Giáo viên' })
-      return kq.items
+      const kq = await giaoVienAdminApi.danhSach({ pageSize: 500 })
+      return kq.items.filter((t) => t.loaiGiaoVien !== 'Trợ giảng')
     } catch {
       return []
     }
@@ -131,14 +167,228 @@ export function LopHocChiTiet({
     void tai()
   }, [mo, tai])
 
+  // ==========================================================================
+  // TAB ĐIỂM SỐ — Quản trị viên xem / nhập điểm (được phép nhập trước ngày thi)
+  // ==========================================================================
+
+  const taiDiem = useCallback(async () => {
+    setDangTaiDiem(true)
+
+    try {
+      const [bao, daNhap] = await Promise.all([
+        baoCaoApi.hocTap(maLopHoc),
+        giaoVienApi.diemCuaLop(maLopHoc),
+      ])
+
+      setDiemLop(bao)
+      setDiemDaNhap(daNhap.items)
+    } catch (error) {
+      hien(thongDiepLoi(error), 'loi')
+    } finally {
+      setDangTaiDiem(false)
+    }
+  }, [hien, maLopHoc])
+
+  /** Chỉ tải khi mở tab lần đầu — tránh gọi API thừa. */
+  useEffect(() => {
+    if (!mo || tab !== 'diemSo' || diemLop !== null) return
+    void taiDiem()
+  }, [mo, tab, diemLop, taiDiem])
+
+  /** Mặc định "ghi nhận bởi" = giáo viên đang được phân công lớp. */
+  useEffect(() => {
+    if (gvGhiNhan) return
+
+    const gv = phanCongs.find((p) => p.maGiaoVien)?.maGiaoVien
+    if (gv) setGvGhiNhan(gv)
+  }, [phanCongs, gvGhiNhan])
+
+  const khoaO = (maDangKy: number, maLoaiDiem: number) => `${maDangKy}:${maLoaiDiem}`
+
+  /** Số ô đang nhập nhưng chưa lưu. */
+  const soOChuaLuu = Object.keys(nhapTam).length
+
+  /** Chốt ô đang gõ vào bộ đệm (KHÔNG gọi API). */
+  const chotO = () => {
+    if (!oDangSua || !diemLop) {
+      setODangSua(null)
+      setGiaTriNhap('')
+      return
+    }
+
+    const { maDangKy, maLoaiDiem } = oDangSua
+    const dauDiem = diemLop.thanhPhan.find((t) => t.maLoaiDiem === maLoaiDiem)
+    const k = khoaO(maDangKy, maLoaiDiem)
+    const chuoi = giaTriNhap.trim().replace(',', '.')
+
+    if (chuoi !== '') {
+      const so = Number(chuoi)
+
+      if (Number.isNaN(so) || so < 0 || so > (dauDiem?.diemToiDa ?? 10)) {
+        hien(`Điểm phải trong khoảng 0 – ${dauDiem?.diemToiDa ?? 10}.`, 'loi')
+        return
+      }
+    }
+
+    setNhapTam((cu) => {
+      const moi = { ...cu }
+
+      if (chuoi === '') {
+        delete moi[k]
+      } else {
+        moi[k] = chuoi
+      }
+
+      return moi
+    })
+
+    setODangSua(null)
+    setGiaTriNhap('')
+  }
+
+  /** Ghi TOÀN BỘ ô đang chờ vào DB (đã có bản ghi → PATCH, chưa có → POST). */
+  const luuTatCaDiem = async () => {
+    // Gộp cả ô đang gõ dở (nếu có) để không mất dữ liệu khi bấm Lưu đúng lúc còn focus.
+    const ds: Record<string, string> = { ...nhapTam }
+
+    if (oDangSua) {
+      const chuoiDangGo = giaTriNhap.trim().replace(',', '.')
+      const k = khoaO(oDangSua.maDangKy, oDangSua.maLoaiDiem)
+
+      if (chuoiDangGo === '') {
+        delete ds[k]
+      } else {
+        ds[k] = chuoiDangGo
+      }
+    }
+
+    const danhSach = Object.entries(ds)
+
+    if (!diemLop || danhSach.length === 0) {
+      hien('Chưa có thay đổi nào để lưu.', 'thongTin')
+      return
+    }
+
+    if (!gvGhiNhan) {
+      hien('Chọn giáo viên ghi nhận điểm trước khi lưu.', 'loi')
+      return
+    }
+
+    setDangLuuDiem(true)
+
+    let soLuuDuoc = 0
+    const loiDauTien: string[] = []
+
+    for (const [k, chuoi] of danhSach) {
+      const [maDangKyChuoi, maLoaiDiemChuoi] = k.split(':')
+      const maDangKy = Number(maDangKyChuoi)
+      const maLoaiDiem = Number(maLoaiDiemChuoi)
+      const so = Number(chuoi)
+
+      const daCo =
+        diemDaNhap.find(
+          (d) => d.maDangKy === maDangKy && d.maLoaiDiem === maLoaiDiem && d.lanKiemTra === 1,
+        ) ?? diemDaNhap.find((d) => d.maDangKy === maDangKy && d.maLoaiDiem === maLoaiDiem)
+
+      try {
+        if (daCo) {
+          await giaoVienApi.suaDiem(daCo.maDiemSo, { diem: so, boQuaNgayThi })
+        } else {
+          await giaoVienApi.taoDiem({
+            maDangKy,
+            maLoaiDiem,
+            diem: so,
+            maGiaoVien: gvGhiNhan,
+            boQuaNgayThi,
+          })
+        }
+
+        soLuuDuoc += 1
+      } catch (error) {
+        if (loiDauTien.length === 0) loiDauTien.push(thongDiepLoi(error))
+      }
+    }
+
+    setDangLuuDiem(false)
+
+    // Tất cả lưu được → xoá bộ đệm; có ô lỗi → giữ nguyên để sửa lại.
+    if (soLuuDuoc === danhSach.length) {
+      setNhapTam({})
+      setODangSua(null)
+      setGiaTriNhap('')
+      hien(
+        boQuaNgayThi
+          ? `Đã lưu ${soLuuDuoc} ô điểm (nhập sớm — bỏ qua ngày thi).`
+          : `Đã lưu ${soLuuDuoc} ô điểm.`,
+        'thanhCong',
+      )
+    } else {
+      hien(
+        `Đã lưu ${soLuuDuoc}/${danhSach.length} ô điểm. ${loiDauTien[0] ?? ''}`,
+        'loi',
+      )
+    }
+
+    await taiDiem()
+  }
+
+  // ==========================================================================
+  // TAB ĐIỂM DANH — xem / sửa phiếu điểm danh từng buổi
+  // ==========================================================================
+
+  const moPhieu = async (ca: SessionListItem) => {
+    setDangTaiPhieu(true)
+
+    try {
+      const s = await giaoVienApi.bangDiemDanh(ca.maCaHoc)
+      setPhieu(s)
+
+      const tam: Record<string, { trangThai: string; ghiChu: string }> = {}
+      for (const hv of s.hocViens) {
+        tam[hv.maHocVien] = {
+          trangThai: hv.trangThaiDiemDanh ?? 'Có mặt',
+          ghiChu: hv.ghiChu ?? '',
+        }
+      }
+      setSuaPhieu(tam)
+    } catch (error) {
+      hien(thongDiepLoi(error), 'loi')
+    } finally {
+      setDangTaiPhieu(false)
+    }
+  }
+
+  const luuPhieu = async () => {
+    if (!phieu) return
+
+    const items = Object.entries(suaPhieu).map(([maHocVien, v]) => ({
+      maHocVien,
+      trangThaiDiemDanh: v.trangThai,
+      ghiChu: v.ghiChu.trim() === '' ? null : v.ghiChu.trim(),
+    }))
+
+    if (items.length === 0) {
+      hien('Lớp chưa có học viên để điểm danh.', 'loi')
+      return
+    }
+
+    setDangLuuPhieu(true)
+
+    try {
+      const s = await giaoVienApi.luuDiemDanh(phieu.maCaHoc, items)
+      setPhieu(s)
+      hien('Đã lưu điểm danh.', 'thanhCong')
+      void tai()
+    } catch (error) {
+      hien(thongDiepLoi(error), 'loi')
+    } finally {
+      setDangLuuPhieu(false)
+    }
+  }
+
   const lichDangDung = useMemo(
     () => lichHocs.find((l) => l.trangThai === 'Hoạt động') ?? lichHocs[0] ?? null,
     [lichHocs],
-  )
-
-  const giaoVienNuocNgoai = useMemo(
-    () => phanCongs.find((p) => p.vaiTroPhanCong === 'Giáo viên nước ngoài') ?? null,
-    [phanCongs],
   )
 
   const quaSoBuoiNhanHocVien = (tienDo?.soBuoiDaHoc ?? 0) > SO_BUOI_TOI_DA_NHAN_HV
@@ -281,12 +531,6 @@ export function LopHocChiTiet({
         tienDo ? (
           <div className="space-y-4">
             <TienDoBuoiHoc progress={tienDo} onChonBuoi={() => setTab('caHoc')} />
-            {giaoVienNuocNgoai?.tenGiaoVien && (
-              <p className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-                Buổi đầu tuần do <strong>GV nước ngoài</strong> dạy:{' '}
-                {giaoVienNuocNgoai.tenGiaoVien}. Buổi còn lại do giáo viên chính phụ trách.
-              </p>
-            )}
           </div>
         ) : (
           <TrongRong>Không có dữ liệu tiến độ.</TrongRong>
@@ -413,12 +657,6 @@ export function LopHocChiTiet({
         </div>
       ) : tab === 'phanCong' ? (
         <div className="space-y-4">
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Quy ước lớp 2 buổi/tuần: <strong>buổi đầu tuần (thứ nhỏ hơn) do GV nước ngoài</strong> dạy,
-            buổi còn lại do GV chính. Thêm vai trò "Giáo viên nước ngoài" ở màn Phân công giảng dạy,
-            sau đó bấm "Đồng bộ giáo viên" để áp dụng cho ca đã sinh.
-          </p>
-
           {phanCongs.length === 0 ? (
             <TrongRong>Lớp chưa có phân công giảng dạy.</TrongRong>
           ) : (
@@ -457,6 +695,404 @@ export function LopHocChiTiet({
               </table>
             </div>
           )}
+        </div>
+      ) : tab === 'diemSo' ? (
+        <div className="space-y-4">
+          {/* Thanh công cụ: giáo viên ghi nhận + quyền nhập sớm (Quản trị viên) */}
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="font-semibold">Ghi nhận bởi</span>
+              <select
+                value={gvGhiNhan}
+                onChange={(e) => setGvGhiNhan(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+              >
+                <option value="">— Chọn giáo viên —</option>
+                {giaoViens.map((gv) => (
+                  <option key={gv.maGiaoVien} value={gv.maGiaoVien}>
+                    {gv.maGiaoVien} — {gv.hoTen}
+                  </option>
+                ))}
+                {gvGhiNhan && !giaoViens.some((gv) => gv.maGiaoVien === gvGhiNhan) && (
+                  <option value={gvGhiNhan}>{gvGhiNhan}</option>
+                )}
+              </select>
+            </label>
+
+            <label className="ml-auto flex items-center gap-2 text-sm font-semibold text-amber-700">
+              <input
+                type="checkbox"
+                checked={boQuaNgayThi}
+                onChange={(e) => setBoQuaNgayThi(e.target.checked)}
+                className="size-4"
+              />
+              Cho phép nhập trước ngày thi (nhập thử / nhập bù)
+            </label>
+          </div>
+
+          {soOChuaLuu > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5">
+              <span className="text-sm font-bold text-amber-800">
+                {soOChuaLuu} ô điểm chưa lưu
+              </span>
+              <span className="text-xs text-amber-700">
+                Bấm "Lưu thay đổi" để ghi vào hệ thống.
+              </span>
+              <div className="ml-auto flex gap-2">
+                <button
+                  type="button"
+                  className={LOP_NUT_PHU}
+                  disabled={dangLuuDiem}
+                  onClick={() => setNhapTam({})}
+                >
+                  Hoàn tác
+                </button>
+                <button
+                  type="button"
+                  className={LOP_NUT_CHINH}
+                  disabled={dangLuuDiem}
+                  onClick={() => void luuTatCaDiem()}
+                >
+                  <Icon name="check" className="size-4" /> Lưu thay đổi
+                </button>
+              </div>
+            </div>
+          )}
+
+          {dangTaiDiem ? (
+            <DangTai nhan="Đang tải bảng điểm…" />
+          ) : !diemLop ? (
+            <TrongRong>Chưa tải được bảng điểm của lớp.</TrongRong>
+          ) : diemLop.thanhPhan.length === 0 ? (
+            <TrongRong>Khóa học chưa khai báo đầu điểm.</TrongRong>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Sĩ số
+                  </p>
+                  <p className="text-xl font-bold text-slate-900">{diemLop.soHocVien}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Đủ điều kiện
+                  </p>
+                  <p className="text-xl font-bold text-slate-900">
+                    {diemLop.soDuDieuKien}/{diemLop.soHocVien}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Đạt / Không đạt
+                  </p>
+                  <p className="text-xl font-bold text-slate-900">
+                    {diemLop.soDat}/{diemLop.soKhongDat}
+                  </p>
+                  <p className="text-[11px] text-slate-400">Tổng kết ≥ 5.0 là Đạt</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Điểm TB lớp
+                  </p>
+                  <p className="text-xl font-bold text-slate-900">
+                    {diemLop.diemTongKetTrungBinh?.toFixed(2) ?? '—'}
+                  </p>
+                </div>
+              </div>
+
+              {diemLop.canhBaoTrongSo && (
+                <p className="rounded-xl bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700">
+                  Tổng trọng số hiện tại là {diemLop.tongTrongSo} (nên bằng 100).
+                </p>
+              )}
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-max text-sm">
+                  <thead className="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2">Học viên</th>
+                      {diemLop.thanhPhan.map((tp) => (
+                        <th key={tp.maLoaiDiem} className="px-2 py-2 text-center">
+                          {tp.tenLoaiDiem}
+                          <span className="block font-normal normal-case text-slate-400">
+                            {tp.trongSo}%
+                            {tp.ngayThi ? ` · ${dinhDangNgay(tp.ngayThi)}` : ''}
+                          </span>
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 text-right">Tổng kết</th>
+                      <th className="px-3 py-2 text-center">Kết quả</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {diemLop.hocViens.map((hv) => (
+                      <tr key={hv.maDangKy} className="hover:bg-slate-50/70">
+                        <td className="sticky left-0 z-10 bg-inherit px-3 py-2">
+                          <p className="font-semibold text-slate-800">{hv.hoTen}</p>
+                          <p className="font-mono text-[11px] text-slate-400">{hv.maHocVien}</p>
+                        </td>
+
+                        {diemLop.thanhPhan.map((tp) => {
+                          const diem = hv.thanhPhan.find(
+                            (x) => x.maLoaiDiem === tp.maLoaiDiem,
+                          )?.diem
+                          const k = khoaO(hv.maDangKy, tp.maLoaiDiem)
+                          const tam = nhapTam[k]
+                          const dangSuaO =
+                            oDangSua?.maDangKy === hv.maDangKy &&
+                            oDangSua?.maLoaiDiem === tp.maLoaiDiem
+                          const biKhoa = tp.coTheNhapDiem === false && !boQuaNgayThi
+
+                          return (
+                            <td key={tp.maLoaiDiem} className="px-2 py-2 text-center">
+                              {dangSuaO ? (
+                                <input
+                                  autoFocus
+                                  value={giaTriNhap}
+                                  onChange={(e) => setGiaTriNhap(e.target.value)}
+                                  onBlur={() => chotO()}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault()
+                                      chotO()
+                                    } else if (e.key === 'Escape') {
+                                      setODangSua(null)
+                                      setGiaTriNhap('')
+                                    }
+                                  }}
+                                  className="h-9 w-16 rounded-lg border-2 border-blue-400 px-2 text-center text-sm font-bold outline-none"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (biKhoa) {
+                                      hien(
+                                        `Chưa tới ngày thi (${dinhDangNgay(tp.ngayThi ?? '')}) — ` +
+                                          'bật "Cho phép nhập trước ngày thi" để nhập thử.',
+                                        'loi',
+                                      )
+                                      return
+                                    }
+
+                                    setODangSua({
+                                      maDangKy: hv.maDangKy,
+                                      maLoaiDiem: tp.maLoaiDiem,
+                                    })
+                                    setGiaTriNhap(tam ?? (diem != null ? String(diem) : ''))
+                                  }}
+                                  title={
+                                    biKhoa
+                                      ? `Chỉ nhập được từ ${dinhDangNgay(tp.ngayThi ?? '')}`
+                                      : tam !== undefined
+                                        ? 'Chưa lưu — bấm "Lưu thay đổi" để ghi'
+                                        : `Tối đa ${tp.diemToiDa} điểm — bấm để nhập`
+                                  }
+                                  className={`h-9 w-16 rounded-lg border text-sm font-bold transition ${
+                                    biKhoa
+                                      ? 'border-amber-200 bg-amber-50 text-amber-500'
+                                      : tam !== undefined
+                                        ? 'border-amber-400 bg-amber-50 text-amber-800'
+                                        : diem != null
+                                          ? 'border-slate-200 bg-white text-slate-800 hover:border-blue-300'
+                                          : 'border-dashed border-slate-300 bg-white text-slate-300 hover:border-blue-300'
+                                  }`}
+                                >
+                                  {biKhoa ? (
+                                    <Icon name="lock" className="mx-auto size-3.5" />
+                                  ) : tam !== undefined ? (
+                                    Number(tam).toFixed(2)
+                                  ) : diem != null ? (
+                                    diem.toFixed(2)
+                                  ) : (
+                                    '—'
+                                  )}
+                                </button>
+                              )}
+                            </td>
+                          )
+                        })}
+
+                        <td className="px-3 py-2 text-right font-bold text-slate-900">
+                          {hv.diemTongKet != null ? hv.diemTongKet.toFixed(2) : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          {hv.ketQua === 'Đạt' ? (
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                              Đạt
+                            </span>
+                          ) : hv.ketQua === 'Không đạt' ? (
+                            <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+                              Không đạt
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">
+                              Thiếu điểm
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Bấm ô điểm để nhập · Enter để chốt ô · Esc để huỷ. Các ô đã sửa sẽ hiện màu vàng —
+                bấm <strong>"Lưu thay đổi"</strong> mới ghi vào hệ thống. Quản trị viên có thể bật
+                "Cho phép nhập trước ngày thi" để nhập thử.
+              </p>
+            </>
+          )}
+        </div>
+      ) : tab === 'diemDanh' ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {/* Danh sách buổi */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Chọn buổi để xem phiếu
+            </p>
+            <div className="max-h-110 space-y-1 overflow-y-auto pr-1">
+              {caHocs.length === 0 ? (
+                <TrongRong>Lớp chưa có ca học nào.</TrongRong>
+              ) : (
+                caHocs.map((c) => (
+                  <button
+                    key={c.maCaHoc}
+                    type="button"
+                    onClick={() => void moPhieu(c)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                      phieu?.maCaHoc === c.maCaHoc
+                        ? 'border-blue-400 bg-blue-50'
+                        : 'border-slate-200 bg-white hover:border-blue-300'
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="text-sm font-semibold text-slate-800">
+                        {c.soBuoi ? `Buổi ${c.soBuoi}` : 'Ca phát sinh'}
+                      </span>
+                      <span className="ml-2 whitespace-nowrap text-xs text-slate-500">
+                        {dinhDangNgay(c.ngayHoc)} ·{' '}
+                        {dinhDangKhoangGio(c.gioBatDau, c.gioKetThuc)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-bold text-slate-500">
+                      {c.soDiemDanh} HV
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Phiếu điểm danh của buổi đang chọn */}
+          <div className="rounded-xl border border-slate-200">
+            {dangTaiPhieu ? (
+              <DangTai nhan="Đang tải phiếu điểm danh…" />
+            ) : !phieu ? (
+              <div className="p-6">
+                <TrongRong>Chọn một buổi bên trái để mở phiếu điểm danh.</TrongRong>
+              </div>
+            ) : (
+              <div className="flex max-h-110 flex-col">
+                <div className="border-b border-slate-100 px-4 py-3">
+                  <p className="text-sm font-bold text-slate-900">
+                    {phieu.soBuoi ? `Buổi ${phieu.soBuoi}` : 'Ca phát sinh'} ·{' '}
+                    {dinhDangNgay(phieu.ngayHoc)}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {dinhDangKhoangGio(phieu.gioBatDau, phieu.gioKetThuc)} · {phieu.tenPhong} ·{' '}
+                    {phieu.trangThaiCaHoc}
+                  </p>
+                  {!phieu.coTheDiemDanh && (
+                    <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
+                      {phieu.lyDoKhongTheDiemDanh ?? 'Không thể điểm danh ca này.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-2">
+                  <button
+                    type="button"
+                    className={LOP_NUT_PHU}
+                    disabled={!phieu.coTheDiemDanh}
+                    onClick={() => {
+                      const tam: Record<string, { trangThai: string; ghiChu: string }> = {}
+                      for (const hv of phieu.hocViens) {
+                        tam[hv.maHocVien] = {
+                          trangThai: 'Có mặt',
+                          ghiChu: suaPhieu[hv.maHocVien]?.ghiChu ?? '',
+                        }
+                      }
+                      setSuaPhieu(tam)
+                    }}
+                  >
+                    Tất cả có mặt
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`${LOP_NUT_CHINH} ml-auto`}
+                    disabled={dangLuuPhieu || !phieu.coTheDiemDanh}
+                    onClick={() => void luuPhieu()}
+                  >
+                    <Icon name="check" className="size-4" /> Lưu điểm danh
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-2 py-1">
+                  {phieu.hocViens.length === 0 ? (
+                    <div className="p-4">
+                      <TrongRong>Lớp chưa có học viên.</TrongRong>
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-slate-100">
+                      {phieu.hocViens.map((hv) => {
+                        const v = suaPhieu[hv.maHocVien] ?? { trangThai: 'Có mặt', ghiChu: '' }
+
+                        return (
+                          <li key={hv.maHocVien} className="px-2 py-2">
+                            <p className="text-sm font-semibold text-slate-800">
+                              {hv.hoTen}{' '}
+                              <span className="font-mono text-[11px] text-slate-400">
+                                {hv.maHocVien}
+                              </span>
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {TRANG_THAI_DD.map((tt) => (
+                                <button
+                                  key={tt}
+                                  type="button"
+                                  disabled={!phieu.coTheDiemDanh}
+                                  onClick={() =>
+                                    setSuaPhieu((cu) => ({
+                                      ...cu,
+                                      [hv.maHocVien]: {
+                                        trangThai: tt,
+                                        ghiChu: cu[hv.maHocVien]?.ghiChu ?? '',
+                                      },
+                                    }))
+                                  }
+                                  className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                                    v.trangThai === tt
+                                      ? 'border-blue-500 bg-blue-600 text-white'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'
+                                  }`}
+                                >
+                                  {tt}
+                                </button>
+                              ))}
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-4">

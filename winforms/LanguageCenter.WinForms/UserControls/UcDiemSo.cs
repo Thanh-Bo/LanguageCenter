@@ -176,14 +176,21 @@ public partial class UcDiemSo : UserControl
             }
 
             values.Add(hv.DiemTongKet.HasValue ? hv.DiemTongKet.Value.ToString("0.0") : "—");
-            values.Add(hv.DuDieuKien ? "Đủ điều kiện" : "Thiếu điểm");
+            values.Add(
+                !hv.DuDieuKien
+                    ? "Thiếu điểm"
+                    : hv.KetQua == "Đạt" ? "Đạt" : "Không đạt");
 
             var rowIdx = dgvGrades.Rows.Add(values.ToArray());
             var row = dgvGrades.Rows[rowIdx];
             row.Tag = hv;
 
             row.Cells["DiemTongKet"].Style.Font = Theme.FontBold;
-            row.Cells["KetQua"].Style.ForeColor = hv.DuDieuKien ? Theme.Success : Theme.Warning;
+
+            // Màu theo KẾT QUẢ: Đạt = xanh, Không đạt = đỏ, Thiếu điểm = vàng.
+            row.Cells["KetQua"].Style.ForeColor = !hv.DuDieuKien
+                ? Theme.Warning
+                : hv.KetQua == "Đạt" ? Theme.Success : Theme.Danger;
             row.Cells["KetQua"].Style.Font = Theme.FontBold;
         }
 
@@ -293,11 +300,16 @@ public partial class UcDiemSo : UserControl
             return;
         }
 
-        var tiLe = Math.Round((decimal)report.SoDuDieuKien / report.SoHocVien * 100, 1);
-
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Sĩ số lớp", $"{report.SoHocVien} Học viên", "Đang theo học lớp", Theme.Primary), 0, 0);
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Điểm TB lớp", report.DiemTongKetTrungBinh?.ToString("0.00") ?? "—", "Thang điểm 10 chuẩn đào tạo", Theme.Success), 1, 0);
-        tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Đủ điều kiện", $"{report.SoDuDieuKien}/{report.SoHocVien}", $"{tiLe}% học viên đủ đầu điểm", Theme.Warning), 2, 0);
+        tblStats.Controls.Add(
+            UI.UiHelpers.CreateStatCard(
+                "Đủ điều kiện",
+                $"{report.SoDuDieuKien}/{report.SoHocVien}",
+                $"Đạt {report.SoDat} · Không đạt {report.SoKhongDat} (≥ 5.0 là Đạt)",
+                Theme.Warning),
+            2,
+            0);
         tblStats.Controls.Add(UI.UiHelpers.CreateStatCard("Điểm cao nhất", report.DiemCaoNhat?.ToString("0.00") ?? "—", $"Thấp nhất: {report.DiemThapNhat?.ToString("0.00") ?? "—"}", Theme.Purple), 3, 0);
     }
 

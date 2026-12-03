@@ -17,7 +17,6 @@ public sealed class FormNgayLe : Form
     private readonly DateTimePicker _dtpNgay = new();
     private readonly DateTimePicker _dtpDenNgay = new();
     private readonly TextBox _txtTen = UiHelpers.CreateTextBox(320);
-    private readonly TextBox _txtGhiChu = UiHelpers.CreateTextBox(320);
     private readonly Label _lblThongBao = new();
     private readonly Label _lblDem = new();
 
@@ -90,7 +89,6 @@ public sealed class FormNgayLe : Form
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Ngay", HeaderText = "Từ ngày", FillWeight = 70 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DenNgay", HeaderText = "Đến ngày", FillWeight = 70 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "TenNgayLe", HeaderText = "Tên kỳ nghỉ", FillWeight = 180 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "GhiChu", HeaderText = "Ghi chú", FillWeight = 220 });
 
         _grid.SelectionChanged += (_, _) => ChonDong();
         Controls.Add(_grid);
@@ -134,27 +132,13 @@ public sealed class FormNgayLe : Form
             AutoSize = true,
             ForeColor = Theme.TextMedium,
             Font = Theme.FontSub,
-            Location = new Point(336, y)
+            Location = new Point(366, y)
         });
 
-        _txtTen.Width = 280;
-        _txtTen.Location = new Point(336, y + 20);
+        _txtTen.Width = 264;
+        _txtTen.Location = new Point(366, y + 20);
         _txtTen.PlaceholderText = "Ví dụ: Tết Nguyên đán, Quốc khánh 2/9...";
         Controls.Add(_txtTen);
-
-        Controls.Add(new Label
-        {
-            Text = "Ghi chú",
-            AutoSize = true,
-            ForeColor = Theme.TextMedium,
-            Font = Theme.FontSub,
-            Location = new Point(636, y)
-        });
-
-        _txtGhiChu.Width = 240;
-        _txtGhiChu.Location = new Point(636, y + 20);
-        _txtGhiChu.PlaceholderText = "Trung tâm nghỉ toàn bộ";
-        Controls.Add(_txtGhiChu);
 
         _lblDem.AutoSize = true;
         _lblDem.Font = Theme.FontSub;
@@ -212,8 +196,7 @@ public sealed class FormNgayLe : Form
             var rowIdx = _grid.Rows.Add(
                 h.Ngay.ToString("dd/MM/yyyy"),
                 h.DenNgay is { } den ? den.ToString("dd/MM/yyyy") : "—",
-                h.TenNgayLe,
-                string.IsNullOrWhiteSpace(h.GhiChu) ? "—" : h.GhiChu);
+                h.TenNgayLe);
 
             _grid.Rows[rowIdx].Tag = h;
         }
@@ -254,7 +237,6 @@ public sealed class FormNgayLe : Form
         }
 
         _txtTen.Text = h.TenNgayLe;
-        _txtGhiChu.Text = h.GhiChu ?? string.Empty;
         _lblThongBao.Text = string.Empty;
     }
 
@@ -303,8 +285,7 @@ public sealed class FormNgayLe : Form
         {
             ngay = ngay.ToString("yyyy-MM-dd"),
             denNgay = denNgay?.ToString("yyyy-MM-dd"),
-            tenNgayLe = ten,
-            ghiChu = _txtGhiChu.Text.Trim()
+            tenNgayLe = ten
         });
 
         UseWaitCursor = false;
@@ -341,8 +322,7 @@ public sealed class FormNgayLe : Form
                 ngay = ngay.ToString("yyyy-MM-dd"),
                 denNgay = denNgay?.ToString("yyyy-MM-dd"),
                 xoaDenNgay = denNgay is null,
-                tenNgayLe = ten,
-                ghiChu = _txtGhiChu.Text.Trim()
+                tenNgayLe = ten
             });
 
         UseWaitCursor = false;

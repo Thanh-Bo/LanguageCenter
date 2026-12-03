@@ -189,6 +189,42 @@ public sealed class LevelService : ILevelService
         return OperationResult<LevelDetailDto>.Ok(updated!);
     }
 
+    public async Task<OperationResult<LevelDetailDto>> DeleteAsync(
+        int maCapDo,
+        CancellationToken cancellationToken)
+    {
+        var current = await _levelStore.GetDetailAsync(maCapDo, cancellationToken);
+
+        if (current is null)
+        {
+            return OperationResult<LevelDetailDto>.NotFound($"Không tìm thấy cấp độ có id = {maCapDo}.");
+        }
+
+        // Còn khóa học → chặn và nói rõ số lượng để người dùng biết phải xử lý gì trước.
+        if (current.SoKhoaHoc > 0)
+        {
+            return OperationResult<LevelDetailDto>.Conflict(
+                $"Không xoá được cấp độ '{current.TenCapDo}' vì đang có {current.SoKhoaHoc} khóa học. "
+                + "Hãy xoá các khóa học đó trước, hoặc đổi trạng thái sang 'Ngừng hoạt động'.");
+        }
+
+        var outcome = await _levelStore.DeleteAsync(maCapDo, cancellationToken);
+
+        if (outcome == WriteOutcome.NotFound)
+        {
+            return OperationResult<LevelDetailDto>.NotFound($"Không tìm thấy cấp độ có id = {maCapDo}.");
+        }
+
+        if (outcome == WriteOutcome.Conflict)
+        {
+            return OperationResult<LevelDetailDto>.Conflict(
+                $"Không xoá được cấp độ '{current.TenCapDo}': vẫn còn dữ liệu khác tham chiếu tới "
+                + "(kiểm tra đầu vào / khóa học).");
+        }
+
+        return OperationResult<LevelDetailDto>.NoContent();
+    }
+
     // ========================================================================
     // PRIVATE HELPERS
     // ========================================================================

@@ -213,6 +213,8 @@ export type StudentCourseGrade = {
   canhBaoTrongSo: boolean
   duDieuKien: boolean
   diemTongKet?: number | null
+  /** "Đạt" (tổng kết ≥ 5.0) · "Không đạt" (< 5.0) · null khi chưa đủ điểm. */
+  ketQua?: string | null
   thanhPhan: ComponentScore[]
   thanhPhanConThieu: string[]
 }
@@ -223,6 +225,8 @@ export type AcademicStudentRow = {
   hoTen: string
   duDieuKien: boolean
   diemTongKet?: number | null
+  /** "Đạt" (tổng kết ≥ 5.0) · "Không đạt" (< 5.0) · null khi chưa đủ điểm. */
+  ketQua?: string | null
   thanhPhan: ComponentScore[]
   thanhPhanConThieu: string[]
 }
@@ -239,6 +243,10 @@ export type AcademicReport = {
   thanhPhan: GradeComponent[]
   soDuDieuKien: number
   soThieuDiem: number
+  /** Số học viên Đạt (tổng kết ≥ 5.0). */
+  soDat: number
+  /** Số học viên Không đạt (đã đủ điểm nhưng tổng kết < 5.0). */
+  soKhongDat: number
   diemTongKetTrungBinh?: number | null
   diemCaoNhat?: number | null
   diemThapNhat?: number | null

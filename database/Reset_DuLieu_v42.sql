@@ -8,7 +8,7 @@
          • Đầu điểm của khóa học    LoaiDiem
          • Bảng VaiTro              (bắt buộc — TaiKhoan tham chiếu tới)
 
-       VÀ XOÁ THÊM
+       VÀ XOÁ THÊMa
          • Khóa học rác "dfsaf" (MaKhoaHoc = 15) + toàn bộ nội dung/đầu điểm của nó
 
    XOÁ SẠCH (mọi bảng khác)

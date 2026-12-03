@@ -226,4 +226,33 @@ public sealed class ProgramStore : IProgramStore
 
         return WriteOutcome.Success;
     }
+
+    public async Task<WriteOutcome> DeleteAsync(int maChuongTrinh, CancellationToken cancellationToken)
+    {
+        var entity = await _dbContext.ChuongTrinhs
+            .FirstOrDefaultAsync(x => x.MaChuongTrinh == maChuongTrinh, cancellationToken);
+
+        if (entity is null)
+        {
+            return WriteOutcome.NotFound;
+        }
+
+        // Còn cấp độ trực thuộc → không xoá (FK Restrict ở database).
+        if (await _dbContext.CapDos.AnyAsync(x => x.MaChuongTrinh == maChuongTrinh, cancellationToken))
+        {
+            return WriteOutcome.Conflict;
+        }
+
+        _dbContext.ChuongTrinhs.Remove(entity);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return WriteOutcome.Success;
+        }
+        catch (DbUpdateException)
+        {
+            return WriteOutcome.Conflict;
+        }
+    }
 }

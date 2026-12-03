@@ -31,4 +31,10 @@ public interface ILevelStore
     Task<WriteOutcome> UpdateAsync(int maCapDo, UpdateLevelRequest changes, CancellationToken cancellationToken);
 
     Task<WriteOutcome> UpdateStatusAsync(int maCapDo, string trangThai, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Xoá hẳn cấp độ. Trả <see cref="WriteOutcome.Conflict"/> khi còn bản ghi tham chiếu
+    /// (khóa học / kiểm tra đầu vào) — FK Restrict của database sẽ chặn.
+    /// </summary>
+    Task<WriteOutcome> DeleteAsync(int maCapDo, CancellationToken cancellationToken);
 }

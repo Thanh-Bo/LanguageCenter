@@ -261,6 +261,16 @@ public sealed class AttendanceService : IAttendanceService
             return $"Không tìm thấy ca học có id = {maCaHoc}.";
         }
 
+        // QUẢN TRỊ VIÊN / NHÂN VIÊN HỌC VỤ: được điểm danh TRƯỚC hoặc SAU ngày học
+        // (điểm danh bù, xử lý ngoại lệ) — giống cơ chế "bỏ qua ngày thi" của Điểm số.
+        // Chỉ chặn ca đã hủy.
+        if (actor.IsStaff)
+        {
+            return session.TrangThai == SessionStatuses.DaHuy
+                ? "Ca học đã hủy nên không thể điểm danh."
+                : null;
+        }
+
         var bayGio = DateTime.Now;
         var today = DateOnly.FromDateTime(bayGio);
 
@@ -272,11 +282,10 @@ public sealed class AttendanceService : IAttendanceService
         }
 
         // SIẾT KHUNG GIỜ: ca 18:00–20:00 thì chỉ điểm danh 18:00–20:00 đúng ngày học.
-        // Quản trị viên / học vụ được miễn để điểm danh bù hoặc xử lý ngoại lệ.
         var moLuc = session.NgayHoc.ToDateTime(session.GioBatDau).AddMinutes(-AttendanceRules.PhutMoTruoc);
         var dongLuc = session.NgayHoc.ToDateTime(session.GioKetThuc).AddMinutes(AttendanceRules.PhutDongSau);
 
-        if (!actor.IsStaff && (bayGio < moLuc || bayGio > dongLuc))
+        if (bayGio < moLuc || bayGio > dongLuc)
         {
             var khung = $"{moLuc:HH\\:mm}–{dongLuc:HH\\:mm} ngày {session.NgayHoc:dd/MM/yyyy}";
 
@@ -291,11 +300,6 @@ public sealed class AttendanceService : IAttendanceService
         if (!SessionStatuses.CanTakeAttendance(session.TrangThai))
         {
             return $"Ca học đang ở trạng thái '{session.TrangThai}', không thể điểm danh.";
-        }
-
-        if (actor.IsStaff)
-        {
-            return null;
         }
 
         var code = actor.TenDangNhap.Trim();

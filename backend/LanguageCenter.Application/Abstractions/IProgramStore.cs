@@ -36,4 +36,10 @@ public interface IProgramStore
         int maChuongTrinh,
         string trangThai,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Xoá hẳn chương trình. Trả <see cref="WriteOutcome.Conflict"/> khi còn cấp độ trực thuộc
+    /// (FK Restrict của database sẽ chặn).
+    /// </summary>
+    Task<WriteOutcome> DeleteAsync(int maChuongTrinh, CancellationToken cancellationToken);
 }

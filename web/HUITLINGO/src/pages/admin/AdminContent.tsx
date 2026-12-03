@@ -972,6 +972,9 @@ function BangHocTap({ maLopHoc }: { maLopHoc: number }) {
               <th className="px-5 py-3 text-right text-xs font-bold uppercase text-slate-500">
                 Tổng kết
               </th>
+              <th className="px-5 py-3 text-center text-xs font-bold uppercase text-slate-500">
+                Kết quả
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -998,6 +1001,19 @@ function BangHocTap({ maLopHoc }: { maLopHoc: number }) {
                     hv.diemTongKet.toFixed(2)
                   ) : (
                     <span className="text-xs font-normal text-amber-600">Thiếu điểm</span>
+                  )}
+                </td>
+                <td className="px-5 py-3 text-center">
+                  {hv.ketQua === 'Đạt' ? (
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                      Đạt
+                    </span>
+                  ) : hv.ketQua === 'Không đạt' ? (
+                    <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+                      Không đạt
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-400">—</span>
                   )}
                 </td>
               </tr>

@@ -385,20 +385,6 @@ export function AdminLopHoc() {
     },
     { tieuDe: 'Học vụ', khoa: 'tenNhanVienHocVu', render: (r) => r.tenNhanVienHocVu },
     { tieuDe: 'Trạng thái', khoa: 'trangThai', render: (r) => <Nhan>{r.trangThai}</Nhan> },
-    {
-      tieuDe: '',
-      khoa: 'chiTiet',
-      canPhai: true,
-      render: (r) => (
-        <button
-          type="button"
-          onClick={() => setDangXem(r)}
-          className="whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-700"
-        >
-          Chi tiết
-        </button>
-      ),
-    },
   ]
 
   return (
@@ -453,6 +439,7 @@ export function AdminLopHoc() {
             khoa={(r) => r.maLopHoc}
             dangTai={dangTai}
             thongBaoRong="Không có lớp học phù hợp."
+            onChonDong={(r) => setDangXem(r)}
           />
           {ketQua && (
             <PhanTrang

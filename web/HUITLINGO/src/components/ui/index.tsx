@@ -175,6 +175,7 @@ export function Bang<T>({
   dangTai,
   thongBaoRong = 'Không có dữ liệu',
   lopDong,
+  onChonDong,
 }: {
   cot: CotBang<T>[]
   duLieu: T[]
@@ -183,6 +184,8 @@ export function Bang<T>({
   thongBaoRong?: string
   /** className tuỳ biến theo từng dòng (VD: tô màu theo loại buổi). */
   lopDong?: (dong: T) => string
+  /** Có onChonDong → cả dòng bấm được (đổi con trỏ + hover) để mở chi tiết. */
+  onChonDong?: (dong: T) => void
 }) {
   if (dangTai) {
     return <DangTai />
@@ -213,7 +216,9 @@ export function Bang<T>({
           {duLieu.map((dong) => (
             <tr
               key={khoa(dong)}
-              className={`transition ${
+              onClick={onChonDong ? () => onChonDong(dong) : undefined}
+              title={onChonDong ? 'Bấm để xem chi tiết' : undefined}
+              className={`transition ${onChonDong ? 'cursor-pointer' : ''} ${
                 lopDong ? lopDong(dong) : 'hover:bg-slate-50/70'
               }`}
             >

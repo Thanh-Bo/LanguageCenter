@@ -30,6 +30,14 @@ public sealed class ReportStore : IReportStore
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
 
+        // Lớp đã tới ngày khai giảng mà còn "Chuẩn bị mở" → tự mở, để số "lớp đang học"
+        // trên tổng quan không bị thiếu.
+        await _dbContext.LopHocs
+            .Where(x => x.TrangThai == ClassStatuses.ChuanBiMo && x.NgayBatDau <= today)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, ClassStatuses.DangHoc),
+                cancellationToken);
+
         var tongTaiKhoan = await _dbContext.TaiKhoans.CountAsync(cancellationToken);
         var tongHocVien = await _dbContext.HocViens.CountAsync(cancellationToken);
         var soHocVienDangHoc = await _dbContext.HocViens
@@ -202,15 +210,16 @@ public sealed class ReportStore : IReportStore
 
             var duDieuKien = conThieu.Count == 0 && thanhPhan.Count > 0;
 
+            var tongKetCuaHocVien = duDieuKien ? ComputeFinalScore(components, scores) : null;
+
             rows.Add(new AcademicStudentRowDto
             {
                 MaDangKy = enrollment.MaDangKy,
                 MaHocVien = enrollment.MaHocVien,
                 HoTen = enrollment.HoTen,
                 DuDieuKien = duDieuKien,
-                DiemTongKet = duDieuKien
-                    ? ComputeFinalScore(components, scores)
-                    : null,
+                DiemTongKet = tongKetCuaHocVien,
+                KetQua = GradeRules.KetQua(tongKetCuaHocVien),
                 ThanhPhan = thanhPhan,
                 ThanhPhanConThieu = conThieu
             });
@@ -234,6 +243,8 @@ public sealed class ReportStore : IReportStore
             ThanhPhan = components,
             SoDuDieuKien = rows.Count(x => x.DuDieuKien),
             SoThieuDiem = rows.Count(x => !x.DuDieuKien),
+            SoDat = rows.Count(x => x.KetQua == GradeResults.Dat),
+            SoKhongDat = rows.Count(x => x.KetQua == GradeResults.KhongDat),
             DiemTongKetTrungBinh = diemTongKet.Count == 0
                 ? null
                 : Math.Round(diemTongKet.Average(), 2, MidpointRounding.AwayFromZero),

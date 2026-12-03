@@ -115,7 +115,6 @@ const MENU_HOC_VIEN: MucMenu[] = [
   { nhan: 'Lịch học', duong: '/hocvien/lich-hoc', icon: 'calendar' },
   { nhan: 'Điểm số', duong: '/hocvien/diem-so', icon: 'chart' },
   { nhan: 'Học phí', duong: '/hocvien/hoc-phi', icon: 'wallet' },
-  { nhan: 'Khảo sát', duong: '/hocvien/khao-sat', icon: 'sparkles' },
   { nhan: 'Thông báo', duong: '/hocvien/thong-bao', icon: 'bell' },
   { nhan: 'Cài đặt', duong: '/hocvien/cai-dat', icon: 'settings' },
 ]

@@ -936,6 +936,10 @@ public sealed class AcademicStudentRowDto
     public string HoTen { get; init; } = string.Empty;
     public bool DuDieuKien { get; init; }
     public decimal? DiemTongKet { get; init; }
+
+    /// <summary>"Đạt" khi tổng kết ≥ 5.0; "Không đạt" khi < 5.0; null nếu chưa đủ điểm.</summary>
+    public string? KetQua { get; init; }
+
     public IReadOnlyList<ComponentScoreDto> ThanhPhan { get; init; } = Array.Empty<ComponentScoreDto>();
     public IReadOnlyList<string> ThanhPhanConThieu { get; init; } = Array.Empty<string>();
 }
@@ -953,6 +957,13 @@ public sealed class AcademicReportDto
     public IReadOnlyList<GradeComponentDto> ThanhPhan { get; init; } = Array.Empty<GradeComponentDto>();
     public int SoDuDieuKien { get; init; }
     public int SoThieuDiem { get; init; }
+
+    /// <summary>Số học viên Đạt (tổng kết ≥ 5.0).</summary>
+    public int SoDat { get; init; }
+
+    /// <summary>Số học viên Không đạt (đủ điểm nhưng tổng kết < 5.0).</summary>
+    public int SoKhongDat { get; init; }
+
     public decimal? DiemTongKetTrungBinh { get; init; }
     public decimal? DiemCaoNhat { get; init; }
     public decimal? DiemThapNhat { get; init; }

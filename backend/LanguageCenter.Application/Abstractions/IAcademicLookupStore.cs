@@ -1,3 +1,5 @@
+using LanguageCenter.Application.Grades;
+
 namespace LanguageCenter.Application.Abstractions;
 
 /// <summary>
@@ -76,6 +78,15 @@ public interface IAcademicLookupStore
     /// <c>null</c> nếu đầu điểm không phải bài thi hoặc lớp chưa sinh buổi tương ứng.
     /// </summary>
     Task<DateOnly?> GetExamDateAsync(
+        int maLopHoc,
+        int maLoaiDiem,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Buổi kiểm tra / thi gắn với đầu điểm (kèm giáo viên thực tế dạy buổi đó).
+    /// <c>null</c> nếu đầu điểm không phải bài thi hoặc lớp chưa sinh buổi tương ứng.
+    /// </summary>
+    Task<ExamSessionInfo?> GetExamSessionAsync(
         int maLopHoc,
         int maLoaiDiem,
         CancellationToken cancellationToken);

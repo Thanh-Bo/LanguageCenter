@@ -55,6 +55,12 @@ public sealed class CreateGradeRequest
     /// <summary>"Đạt" / "Không đạt" / để trống.</summary>
     [StringLength(50)]
     public string? TrangThaiKetQua { get; set; }
+
+    /// <summary>
+    /// CHỈ Quản trị viên: bỏ qua ràng buộc "chưa tới ngày thi" (nhập thử / nhập bù).
+    /// Người dùng khác gửi cờ này sẽ bị từ chối 403.
+    /// </summary>
+    public bool BoQuaNgayThi { get; set; }
 }
 
 /// <summary>Body của <c>PATCH /api/admin/grades/{id}</c> — mọi field OPTIONAL.</summary>
@@ -69,6 +75,11 @@ public sealed class UpdateGradeRequest
     /// <summary>Gửi chuỗi rỗng để xóa kết quả.</summary>
     [StringLength(50)]
     public string? TrangThaiKetQua { get; set; }
+
+    /// <summary>
+    /// CHỈ Quản trị viên: bỏ qua ràng buộc "chưa tới ngày thi".
+    /// </summary>
+    public bool BoQuaNgayThi { get; set; }
 }
 
 /// <summary>Tham số lọc danh sách điểm.</summary>
@@ -232,6 +243,12 @@ public sealed class StudentGradeSummaryDto
     /// <summary>Điểm tổng kết thang 10; null nếu còn thiếu đầu điểm.</summary>
     public decimal? DiemTongKet { get; init; }
 
+    /// <summary>
+    /// Kết quả môn: <c>"Đạt"</c> khi tổng kết ≥ 5.0, <c>"Không đạt"</c> khi &lt; 5.0,
+    /// <c>null</c> khi chưa đủ điểm để tính tổng kết.
+    /// </summary>
+    public string? KetQua { get; init; }
+
     public IReadOnlyList<GradeComponentScoreDto> ThanhPhan { get; init; } = [];
 
     /// <summary>Tên các đầu điểm còn thiếu.</summary>
@@ -287,6 +304,9 @@ public sealed class StudentCourseGradeDto
     public bool DuDieuKien { get; init; }
 
     public decimal? DiemTongKet { get; init; }
+
+    /// <summary><c>"Đạt"</c> khi tổng kết ≥ 5.0; <c>"Không đạt"</c> khi &lt; 5.0; null nếu chưa đủ điểm.</summary>
+    public string? KetQua { get; init; }
 
     public IReadOnlyList<GradeComponentScoreDto> ThanhPhan { get; init; } = [];
 

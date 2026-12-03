@@ -20,7 +20,6 @@ public sealed class FormLoaiDiem : Form
     private readonly TextBox _txtTen = UiHelpers.CreateTextBox(300);
     private readonly NumericUpDown _numTrongSo = new() { Width = 110, Minimum = 0, Maximum = 100, DecimalPlaces = 2, Increment = 5 };
     private readonly NumericUpDown _numDiemToiDa = new() { Width = 110, Minimum = 0.01m, Maximum = 1000, DecimalPlaces = 2, Value = 10 };
-    private readonly NumericUpDown _numThuTu = new() { Width = 90, Minimum = 1, Maximum = 99, Value = 1 };
 
     private readonly Label _lblThongBao = new();
     private readonly Label _lblTongTrongSo = new();
@@ -112,7 +111,6 @@ public sealed class FormLoaiDiem : Form
         _grid.RowTemplate.Height = 30;
         _grid.DefaultCellStyle.Font = Theme.FontRegular;
 
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ThuTu", HeaderText = "Thứ tự", FillWeight = 60 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "TenLoaiDiem", HeaderText = "Tên đầu điểm", FillWeight = 200 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "TrongSo", HeaderText = "Trọng số (%)", FillWeight = 90 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DiemToiDa", HeaderText = "Điểm tối đa", FillWeight = 90 });
@@ -155,17 +153,6 @@ public sealed class FormLoaiDiem : Form
         });
         _numDiemToiDa.Location = new Point(474, y + 22);
         Controls.Add(_numDiemToiDa);
-
-        Controls.Add(new Label
-        {
-            Text = "Thứ tự",
-            AutoSize = true,
-            ForeColor = Theme.TextMedium,
-            Font = Theme.FontSub,
-            Location = new Point(604, y)
-        });
-        _numThuTu.Location = new Point(604, y + 22);
-        Controls.Add(_numThuTu);
 
         _btnThem.Location = new Point(24, y + 62);
         _btnThem.Click += async (_, _) => await ThemAsync();
@@ -265,7 +252,6 @@ public sealed class FormLoaiDiem : Form
         foreach (var item in _items.OrderBy(x => x.ThuTu))
         {
             var idx = _grid.Rows.Add(
-                item.ThuTu,
                 item.TenLoaiDiem,
                 $"{item.TrongSo:0.##}%",
                 item.DiemToiDa.ToString("0.##"),
@@ -305,7 +291,6 @@ public sealed class FormLoaiDiem : Form
         _txtTen.Text = item.TenLoaiDiem;
         _numTrongSo.Value = Math.Clamp(item.TrongSo, 0, 100);
         _numDiemToiDa.Value = Math.Clamp(item.DiemToiDa, 0.01m, 1000);
-        _numThuTu.Value = Math.Clamp(item.ThuTu, 1, 99);
         _lblThongBao.Text = string.Empty;
     }
 
@@ -323,13 +308,16 @@ public sealed class FormLoaiDiem : Form
 
         UseWaitCursor = true;
 
+        // Thứ tự chỉ dùng để sắp xếp cột điểm → tự động nối vào cuối danh sách.
+        var thuTuMoi = _items.Count == 0 ? 1 : _items.Max(x => x.ThuTu) + 1;
+
         var result = await AppSession.Api.PostAsync<LoaiDiemDto>("admin/grade-types", new
         {
             maKhoaHoc = khoaHoc.MaKhoaHoc,
             tenLoaiDiem = ten,
             trongSo = _numTrongSo.Value,
             diemToiDa = _numDiemToiDa.Value,
-            thuTu = (int)_numThuTu.Value
+            thuTu = thuTuMoi
         });
 
         UseWaitCursor = false;
@@ -365,8 +353,8 @@ public sealed class FormLoaiDiem : Form
             {
                 tenLoaiDiem = ten,
                 trongSo = _numTrongSo.Value,
-                diemToiDa = _numDiemToiDa.Value,
-                thuTu = (int)_numThuTu.Value
+                diemToiDa = _numDiemToiDa.Value
+                // KHÔNG gửi thuTu → giữ nguyên thứ tự cũ.
             });
 
         UseWaitCursor = false;

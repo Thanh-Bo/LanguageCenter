@@ -22,6 +22,9 @@ public sealed class ClassStore : IClassStore
         ClassListQuery query,
         CancellationToken cancellationToken)
     {
+        // Lớp đã tới ngày khai giảng thì tự mở → danh sách không còn hiện "Chuẩn bị mở".
+        await TuDongMoLopAsync(cancellationToken);
+
         var source = _dbContext.LopHocs.AsNoTracking();
 
         if (query.MaKhoaHoc is { } maKhoaHoc)
@@ -90,8 +93,11 @@ public sealed class ClassStore : IClassStore
         };
     }
 
-    public Task<ClassDetailDto?> GetDetailAsync(int maLopHoc, CancellationToken cancellationToken)
-        => _dbContext.LopHocs
+    public async Task<ClassDetailDto?> GetDetailAsync(int maLopHoc, CancellationToken cancellationToken)
+    {
+        await TuDongMoLopAsync(cancellationToken);
+
+        return await _dbContext.LopHocs
             .AsNoTracking()
             .Where(x => x.MaLopHoc == maLopHoc)
             .Select(x => new ClassDetailDto
@@ -126,6 +132,29 @@ public sealed class ClassStore : IClassStore
                 TrangThai = x.TrangThai
             })
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Lớp đã tới NGÀY KHAI GIẢNG thì tự chuyển <c>Chuẩn bị mở</c> → <c>Đang học</c>.
+    /// <para>
+    /// Trước đây trạng thái này chỉ đổi khi quản trị viên bấm tay, nên lớp đã vào học
+    /// vẫn hiện "Chuẩn bị mở" ở màn tổng quan giáo viên.
+    /// </para>
+    /// <para>
+    /// CHỈ TỰ MỞ, KHÔNG tự đóng: lớp quá <c>NgayKetThucDuKien</c> mà nhà trường gia hạn
+    /// vẫn giữ "Đang học" thay vì bị đổi ngược về "Đã kết thúc".
+    /// </para>
+    /// </summary>
+    private Task<int> TuDongMoLopAsync(CancellationToken cancellationToken)
+    {
+        var homNay = DateOnly.FromDateTime(DateTime.Now);
+
+        return _dbContext.LopHocs
+            .Where(x => x.TrangThai == ClassStatuses.ChuanBiMo && x.NgayBatDau <= homNay)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.TrangThai, ClassStatuses.DangHoc),
+                cancellationToken);
+    }
 
     public Task<bool> ExistsAsync(int maLopHoc, CancellationToken cancellationToken)
         => _dbContext.LopHocs
@@ -348,31 +377,26 @@ public sealed class ClassStore : IClassStore
         int maLopHoc,
         CancellationToken cancellationToken)
     {
-        if (await _dbContext.DangKyHocs.AnyAsync(x => x.MaLopHoc == maLopHoc, cancellationToken))
+        // 1. Còn học viên (đang học hoặc đang chờ xếp vào lớp này) → PHẢI xử lý trước.
+        if (await _dbContext.DangKyHocs.AnyAsync(
+                x => x.MaLopHoc == maLopHoc || x.MaLopDuKien == maLopHoc, cancellationToken))
         {
-            return ClassDeleteCheck.Blocked("DangKyHoc (đăng ký học của lớp)");
+            return ClassDeleteCheck.Blocked("học viên đang đăng ký / chờ xếp vào lớp");
         }
 
-        if (await _dbContext.PhanCongGiangDays.AnyAsync(x => x.MaLopHoc == maLopHoc, cancellationToken))
+        // 2. Đã có buổi học DIỄN RA → giữ lại lịch sử, không xoá.
+        if (await _dbContext.CaHocs.AnyAsync(
+                x => x.MaLopHoc == maLopHoc
+                     && (x.TrangThai == SessionStatuses.DangDienRa
+                         || x.TrangThai == SessionStatuses.DaHoanThanh
+                         || x.NgayHoc < DateOnly.FromDateTime(DateTime.Today)),
+                cancellationToken))
         {
-            return ClassDeleteCheck.Blocked("PhanCongGiangDay (phân công giảng dạy)");
+            return ClassDeleteCheck.Blocked("ca học đã diễn ra");
         }
 
-        if (await _dbContext.LichHocs.AnyAsync(x => x.MaLopHoc == maLopHoc, cancellationToken))
-        {
-            return ClassDeleteCheck.Blocked("LichHoc (lịch học)");
-        }
-
-        if (await _dbContext.CaHocs.AnyAsync(x => x.MaLopHoc == maLopHoc, cancellationToken))
-        {
-            return ClassDeleteCheck.Blocked("CaHoc (ca học đã diễn ra)");
-        }
-
-        if (await _dbContext.ThongBaos.AnyAsync(x => x.MaLopHoc == maLopHoc, cancellationToken))
-        {
-            return ClassDeleteCheck.Blocked("ThongBao (thông báo của lớp)");
-        }
-
+        // 3. Lịch tuần / phân công / thông báo / ca học CHƯA diễn ra chỉ là dữ liệu phụ thuộc
+        //    của lớp → sẽ được xoá kèm ở DeleteAsync, KHÔNG chặn nữa.
         return ClassDeleteCheck.Allowed();
     }
 
@@ -385,6 +409,50 @@ public sealed class ClassStore : IClassStore
         {
             return WriteOutcome.NotFound;
         }
+
+        // Xoá kèm dữ liệu phụ thuộc của lớp (con → cha).
+        var dsCaHoc = await _dbContext.CaHocs
+            .Where(x => x.MaLopHoc == maLopHoc)
+            .Select(x => x.MaCaHoc)
+            .ToListAsync(cancellationToken);
+
+        if (dsCaHoc.Count > 0)
+        {
+            var diemDanh = await _dbContext.DiemDanhs
+                .Where(x => dsCaHoc.Contains(x.MaCaHoc))
+                .ToListAsync(cancellationToken);
+
+            var diemSo = await _dbContext.DiemSos
+                .Where(x => x.MaCaHoc != null && dsCaHoc.Contains(x.MaCaHoc.Value))
+                .ToListAsync(cancellationToken);
+
+            if (diemDanh.Count > 0) _dbContext.DiemDanhs.RemoveRange(diemDanh);
+            if (diemSo.Count > 0) _dbContext.DiemSos.RemoveRange(diemSo);
+
+            var caHoc = await _dbContext.CaHocs
+                .Where(x => dsCaHoc.Contains(x.MaCaHoc))
+                .ToListAsync(cancellationToken);
+
+            _dbContext.CaHocs.RemoveRange(caHoc);
+        }
+
+        var lichHoc = await _dbContext.LichHocs
+            .Where(x => x.MaLopHoc == maLopHoc)
+            .ToListAsync(cancellationToken);
+
+        if (lichHoc.Count > 0) _dbContext.LichHocs.RemoveRange(lichHoc);
+
+        var phanCong = await _dbContext.PhanCongGiangDays
+            .Where(x => x.MaLopHoc == maLopHoc)
+            .ToListAsync(cancellationToken);
+
+        if (phanCong.Count > 0) _dbContext.PhanCongGiangDays.RemoveRange(phanCong);
+
+        var thongBao = await _dbContext.ThongBaos
+            .Where(x => x.MaLopHoc == maLopHoc)
+            .ToListAsync(cancellationToken);
+
+        if (thongBao.Count > 0) _dbContext.ThongBaos.RemoveRange(thongBao);
 
         _dbContext.LopHocs.Remove(entity);
 

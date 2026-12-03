@@ -27,4 +27,11 @@ public interface ILevelService
         int maCapDo,
         UpdateStatusRequest request,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Xoá hẳn cấp độ — chỉ khi chưa có khóa học / kiểm tra đầu vào nào tham chiếu tới.
+    /// </summary>
+    Task<OperationResult<LevelDetailDto>> DeleteAsync(
+        int maCapDo,
+        CancellationToken cancellationToken);
 }

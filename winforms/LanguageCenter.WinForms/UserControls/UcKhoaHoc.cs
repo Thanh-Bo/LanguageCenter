@@ -479,23 +479,85 @@ public partial class UcKhoaHoc : UserControl
 
         if (_currentTab == 1)
         {
-            if (dgvLevels.CurrentRow?.Tag is not LevelListItemDto capDo) return;
+            if (dgvLevels.CurrentRow?.Tag is not LevelListItemDto capDo)
+            {
+                MessageBox.Show(FindForm(), "Vui lòng chọn một cấp độ trong bảng.",
+                    "Chưa chọn cấp độ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
-            var ketQua = await AppSession.Api.PatchAsync<LevelListItemDto>(
+            var xacNhanCapDo = MessageBox.Show(FindForm(),
+                $"Xoá hẳn cấp độ '{capDo.TenCapDo}'?\n\n"
+                + "Chỉ xoá được khi cấp độ chưa có khóa học / kiểm tra đầu vào nào.",
+                "Xác nhận xoá cấp độ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
+            if (xacNhanCapDo != DialogResult.Yes) return;
+
+            var xoaCapDo = await AppSession.Api.DeleteAsync<LevelListItemDto>($"admin/levels/{capDo.MaCapDo}");
+
+            if (xoaCapDo.Success)
+            {
+                lblSummary.ForeColor = Theme.Success;
+                lblSummary.Text = $"Đã xoá cấp độ '{capDo.TenCapDo}'.";
+                await ReloadAsync();
+                return;
+            }
+
+            // Không xoá được (thường do còn khóa học) → gợi ý chuyển sang Ngừng hoạt động.
+            var doiTrangThaiCapDo = MessageBox.Show(FindForm(),
+                (string.IsNullOrWhiteSpace(xoaCapDo.ErrorMessage) ? "Không xoá được cấp độ." : xoaCapDo.ErrorMessage)
+                + "\n\nChuyển cấp độ này sang 'Ngừng hoạt động' thay thế?",
+                "Không xoá được", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
+            if (doiTrangThaiCapDo != DialogResult.Yes) return;
+
+            var ngungCapDo = await AppSession.Api.PatchAsync<LevelListItemDto>(
                 $"admin/levels/{capDo.MaCapDo}/status", new { trangThai = "Ngừng hoạt động" });
 
-            ThongBaoKetQua(ketQua.Success, ketQua.ErrorMessage, $"Đã ngừng hoạt động cấp độ '{capDo.TenCapDo}'.");
-            if (ketQua.Success) await ReloadAsync();
+            ThongBaoKetQua(ngungCapDo.Success, ngungCapDo.ErrorMessage, $"Đã ngừng hoạt động cấp độ '{capDo.TenCapDo}'.");
+            if (ngungCapDo.Success) await ReloadAsync();
             return;
         }
 
-        if (dgvPrograms.CurrentRow?.Tag is not ProgramListItemDto chuongTrinh) return;
+        if (dgvPrograms.CurrentRow?.Tag is not ProgramListItemDto chuongTrinh)
+        {
+            MessageBox.Show(FindForm(), "Vui lòng chọn một chương trình trong bảng.",
+                "Chưa chọn chương trình", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
-        var kq = await AppSession.Api.PatchAsync<ProgramListItemDto>(
+        var xacNhanChuongTrinh = MessageBox.Show(FindForm(),
+            $"Xoá hẳn chương trình '{chuongTrinh.TenChuongTrinh}'?\n\n"
+            + "Chỉ xoá được khi chương trình không còn cấp độ nào.",
+            "Xác nhận xoá chương trình", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
+        if (xacNhanChuongTrinh != DialogResult.Yes) return;
+
+        var xoaChuongTrinh = await AppSession.Api.DeleteAsync<ProgramListItemDto>(
+            $"admin/programs/{chuongTrinh.MaChuongTrinh}");
+
+        if (xoaChuongTrinh.Success)
+        {
+            lblSummary.ForeColor = Theme.Success;
+            lblSummary.Text = $"Đã xoá chương trình '{chuongTrinh.TenChuongTrinh}'.";
+            await ReloadAsync();
+            return;
+        }
+
+        var doiTrangThaiChuongTrinh = MessageBox.Show(FindForm(),
+            (string.IsNullOrWhiteSpace(xoaChuongTrinh.ErrorMessage)
+                ? "Không xoá được chương trình." : xoaChuongTrinh.ErrorMessage)
+            + "\n\nChuyển chương trình này sang 'Ngừng hoạt động' thay thế?",
+            "Không xoá được", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
+        if (doiTrangThaiChuongTrinh != DialogResult.Yes) return;
+
+        var ngungChuongTrinh = await AppSession.Api.PatchAsync<ProgramListItemDto>(
             $"admin/programs/{chuongTrinh.MaChuongTrinh}/status", new { trangThai = "Ngừng hoạt động" });
 
-        ThongBaoKetQua(kq.Success, kq.ErrorMessage, $"Đã ngừng hoạt động chương trình '{chuongTrinh.TenChuongTrinh}'.");
-        if (kq.Success) await ReloadAsync();
+        ThongBaoKetQua(ngungChuongTrinh.Success, ngungChuongTrinh.ErrorMessage,
+            $"Đã ngừng hoạt động chương trình '{chuongTrinh.TenChuongTrinh}'.");
+        if (ngungChuongTrinh.Success) await ReloadAsync();
     }
 
     private void ThongBaoKetQua(bool thanhCong, string? loi, string thongDiep)

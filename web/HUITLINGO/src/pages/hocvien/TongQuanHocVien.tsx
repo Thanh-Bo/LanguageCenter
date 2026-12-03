@@ -21,7 +21,6 @@ import {
   dauTuanIso,
   dinhDangKhoangGio,
   dinhDangNgay,
-  dinhDangTien,
   homNayIso,
   thuTrongTuan,
 } from '../../lib/format'
@@ -37,7 +36,6 @@ const LOI_TAT: DuLieuLoiTat[] = [
   { nhan: 'Lịch học', duong: '/hocvien/lich-hoc', icon: 'calendar' },
   { nhan: 'Điểm số', duong: '/hocvien/diem-so', icon: 'chart' },
   { nhan: 'Học phí', duong: '/hocvien/hoc-phi', icon: 'wallet' },
-  { nhan: 'Khảo sát', duong: '/hocvien/khao-sat', icon: 'badgeCheck' },
   { nhan: 'Thông báo', duong: '/hocvien/thong-bao', icon: 'bell' },
   { nhan: 'Cài đặt', duong: '/hocvien/cai-dat', icon: 'settings' },
 ]
@@ -48,12 +46,10 @@ export function HVTongQuan() {
     const dauTuan = dauTuanIso(homNay)
     const cuoiTuan = congNgayIso(dauTuan, 6)
 
-    const [hoSo, diem, hocPhi, thongBao, khaoSat] = await Promise.all([
+    const [hoSo, diem, thongBao] = await Promise.all([
       hoSoApi.hocVien(),
       hocVienSelfApi.diem(),
-      hocVienSelfApi.hocPhi({ page: 1, pageSize: 50 }),
       thongBaoApi.tongHop(),
-      hocVienSelfApi.khaoSat(),
     ])
 
     // Lấy toàn bộ ca học của các lớp đang theo → dùng cho tuần này + tiến độ từng lớp.
@@ -74,9 +70,7 @@ export function HVTongQuan() {
       hoSo,
       diem,
       buoi,
-      hocPhi: hocPhi.items,
       thongBao,
-      soKhaoSat: khaoSat.length,
       dauTuan,
       cuoiTuan,
       homNay,
@@ -87,7 +81,7 @@ export function HVTongQuan() {
   if (loi) return <LoiTrang message={loi} onThuLai={taiLai} />
   if (!duLieu) return null
 
-  const { hoSo, diem, buoi, hocPhi, thongBao, dauTuan, cuoiTuan, homNay } = duLieu
+  const { hoSo, diem, buoi, thongBao, dauTuan, cuoiTuan, homNay } = duLieu
 
   const daHoc = buoi.filter((b) => laBuoiDaHoc(b, homNay)).length
   const tongBuoi = buoi.length
@@ -96,7 +90,6 @@ export function HVTongQuan() {
     (b) => b.ngayHoc >= dauTuan && b.ngayHoc <= cuoiTuan && b.trangThai !== 'Đã hủy',
   )
 
-  const conThieu = hocPhi.reduce((s, h) => s + h.soTienConThieu, 0)
   const soChuaDoc = thongBao.soChuaDoc ?? 0
 
   const dsChiSo: DuLieuChiSo[] = [
@@ -115,14 +108,6 @@ export function HVTongQuan() {
       icon: 'calendar',
       tone: 'blue',
       duong: '/hocvien/lich-hoc',
-    },
-    {
-      nhan: 'Học phí còn thiếu',
-      giaTri: dinhDangTien(conThieu),
-      moTa: conThieu > 0 ? 'Xem chi tiết để thanh toán' : 'Đã đóng đủ học phí',
-      icon: 'wallet',
-      tone: conThieu > 0 ? 'rose' : 'blue',
-      duong: '/hocvien/hoc-phi',
     },
   ]
 
@@ -162,10 +147,7 @@ export function HVTongQuan() {
 
         <div className="grid gap-4">
           <TheChiSoLon chiSo={dsChiSo[0]} co="lon" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TheChiSoLon chiSo={dsChiSo[1]} />
-            <TheChiSoLon chiSo={dsChiSo[2]} />
-          </div>
+          <TheChiSoLon chiSo={dsChiSo[1]} co="lon" />
         </div>
       </div>
 
